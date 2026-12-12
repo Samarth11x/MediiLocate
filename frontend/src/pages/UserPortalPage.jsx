@@ -32,6 +32,11 @@ export default function UserPortalPage() {
     clearLocation,
   } = useGeolocation();
 
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
   const quickPicks = [
     'Paracetamol 500mg',
     'Amoxicillin 500mg',
@@ -154,7 +159,7 @@ export default function UserPortalPage() {
             Ask MediBot
           </button>
           <button
-            onClick={logout}
+            onClick={handleLogout}
             style={{
               padding: '9px 14px',
               minHeight: '42px',
@@ -433,7 +438,7 @@ export default function UserPortalPage() {
       {/* MediBot Conversational Assistant Drawer */}
       <MediBotDrawer
         isOpen={isMediBotOpen}
-        onClose={() => setIsMediBotOpen(false)}
+        onOpenChange={setIsMediBotOpen}
       />
     </div>
   );

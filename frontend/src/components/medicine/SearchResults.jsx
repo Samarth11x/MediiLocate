@@ -52,6 +52,10 @@ export default function SearchResults({
   }
 
   const { medicines = [], pharmacies = [], total_medicines = 0, total_pharmacies = 0 } = results;
+  const maxPharmacyDiscount = pharmacies.reduce((maxVal, item) => {
+    const val = Number(item?.discount_percentage ?? item?.pharmacy?.discount_percentage ?? 0) || 0;
+    return val > maxVal ? val : maxVal;
+  }, 0);
 
   // Empty Results State
   if (total_medicines === 0) {
@@ -125,9 +129,28 @@ export default function SearchResults({
           <h3 className="search-results__section-heading">
             Verified Pharmacy Availability & Pricing
           </h3>
-          <span className="pharmacies-section-tag">
-            Ranked by Core Intelligence (Availability + Distance + Price)
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {maxPharmacyDiscount > 0 && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  backgroundColor: '#ECFDF5',
+                  color: '#047857',
+                  border: '1px solid #6EE7B7',
+                }}
+              >
+                Up to {Number.isInteger(maxPharmacyDiscount) ? maxPharmacyDiscount : Number(maxPharmacyDiscount.toFixed(2))}% OFF on Medicines
+              </span>
+            )}
+            <span className="pharmacies-section-tag">
+              Ranked by Core Intelligence (Availability + Distance + Price)
+            </span>
+          </div>
         </div>
 
         {pharmacies.length > 0 ? (

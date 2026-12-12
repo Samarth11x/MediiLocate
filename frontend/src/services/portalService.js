@@ -5,6 +5,8 @@
 
 import { apiRequest } from './apiClient';
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+
 export const portalService = {
   // ---------------------------------------------------------------------------
   // Pharmacist Portal APIs
@@ -44,6 +46,38 @@ export const portalService = {
       method: 'POST',
       body: JSON.stringify({ items }),
     });
+  },
+
+  async bulkImportPharmacistFile(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+    return await apiRequest('/api/v1/pharmacist/inventory/bulk/', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  async downloadInventoryTemplate(format = 'csv') {
+    const cleanFmt = format === 'xlsx' ? 'xlsx' : 'csv';
+    const response = await fetch(
+      `${API_BASE_URL}/api/v1/pharmacist/inventory/template/?file_format=${cleanFmt}`,
+      {
+        method: 'GET',
+        credentials: 'include',
+      }
+    );
+    if (!response.ok) {
+      throw new Error(`Failed to download sample template (${response.status}).`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `medilocate_inventory_template.${cleanFmt}`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   },
 
   async updatePharmacistInventory(id, data) {

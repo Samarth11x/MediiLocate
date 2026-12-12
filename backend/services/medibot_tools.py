@@ -42,8 +42,13 @@ class DjangoMedicineCatalogueProvider:
             "generic_name",
             "brand_name",
             "strength",
+            "strength_level",
             "dosage_form",
             "pack_size",
+            "dosage_instructions",
+            "usage_instructions",
+            "side_effects_precautions",
+            "symptom_tags",
             "search_aliases",
         )
         results = []
@@ -53,8 +58,15 @@ class DjangoMedicineCatalogueProvider:
                 "generic_name": html.unescape(row["generic_name"]) if row["generic_name"] else "",
                 "brand_name": html.unescape(row["brand_name"]) if row["brand_name"] else "",
                 "strength": html.unescape(row["strength"]) if row["strength"] else "",
+                "strength_level": row["strength_level"] or "Medium",
                 "dosage_form": html.unescape(row["dosage_form"]) if row["dosage_form"] else "",
                 "pack_size": row["pack_size"],
+                "dosage_instructions": html.unescape(row["dosage_instructions"]) if row["dosage_instructions"] else "",
+                "usage_instructions": html.unescape(row["usage_instructions"]) if row["usage_instructions"] else "",
+                "side_effects_precautions": html.unescape(row["side_effects_precautions"]) if row["side_effects_precautions"] else "",
+                "symptom_tags": [
+                    html.unescape(t) for t in (row["symptom_tags"] or []) if t
+                ],
                 "search_aliases": [
                     html.unescape(a) for a in (row["search_aliases"] or []) if a
                 ],
@@ -146,7 +158,10 @@ class DjangoPharmacyProvider:
                         continue
 
                 status_key, status_label = inv.get_availability_status()
-                price_val = float(inv.price) if inv.price is not None else None
+                orig_price = float(inv.original_price) if inv.original_price is not None else None
+                disc_price = float(inv.discounted_price) if inv.discounted_price is not None else None
+                eff_discount = float(inv.effective_discount_percentage)
+                price_val = disc_price if disc_price is not None else orig_price
 
                 pharm_dict = {
                     "id": p.id,
@@ -156,6 +171,7 @@ class DjangoPharmacyProvider:
                     "city": html.unescape(p.city),
                     "pin_code": p.pin_code,
                     "contact_number": p.contact_number,
+                    "discount_percentage": float(p.discount_percentage or 0),
                     "distance_km": dist_km,
                     "is_demo": p.is_demo,
                 }
@@ -176,6 +192,9 @@ class DjangoPharmacyProvider:
                     "stock_status": status_key,
                     "stock_status_label": status_label,
                     "price": price_val,
+                    "original_price": orig_price,
+                    "discounted_price": disc_price,
+                    "discount_percentage": eff_discount,
                     "distance_km": dist_km,
                     "is_demo": inv.is_demo or p.is_demo,
                     "last_updated": inv.last_updated.isoformat() if inv.last_updated else None,
@@ -224,6 +243,7 @@ class DjangoPharmacyProvider:
                 "city": html.unescape(p.city),
                 "pin_code": p.pin_code,
                 "contact_number": p.contact_number,
+                "discount_percentage": float(p.discount_percentage or 0),
                 "distance_km": dist_km,
                 "is_demo": p.is_demo,
             }

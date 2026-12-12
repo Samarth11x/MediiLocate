@@ -367,3 +367,121 @@ class ChatMessageEndpointTests(TestCase):
         self.assertGreaterEqual(len(data["results"]), 1)
         first_med = data["results"][0]["medicine"]
         self.assertEqual(first_med["strength"], "500mg")
+
+    def test_symptom_query_returns_multi_form_recommendations_and_safety_guardrails(self):
+        """
+        Symptom queries match symptom_tags across multiple dosage forms, return
+        enriched recommendation fields + alternatives, ask clarifying questions,
+        and attach medical safety disclaimer.
+        """
+        # Seed additional formulations sharing 'fever' and 'skin rash' symptom tags
+        Medicine.objects.create(
+            generic_name="Paracetamol",
+            brand_name="Calpol",
+            strength="250mg/5ml",
+            strength_level="Low",
+            dosage_form="Syrup",
+            dosage_instructions="5 ml to 10 ml based on pediatric weight",
+            usage_instructions="Shake well before use",
+            side_effects_precautions="Do not exceed recommended pediatric dose",
+            symptom_tags=["fever", "body pain"],
+        )
+        Medicine.objects.create(
+            generic_name="Clotrimazole",
+            brand_name="Candid",
+            strength="1% w/w",
+            strength_level="Low",
+            dosage_form="Cream",
+            dosage_instructions="Apply twice daily for 2 weeks",
+            usage_instructions="Apply thin layer on clean dry skin",
+            side_effects_precautions="For external use only",
+            symptom_tags=["skin rash", "itching"],
+        )
+        self.medicine.symptom_tags = ["fever", "headache", "cold"]
+        self.medicine.dosage_instructions = "1 tablet every 6-8 hours"
+        self.medicine.usage_instructions = "Take after food with water"
+        self.medicine.side_effects_precautions = "Avoid alcohol"
+        self.medicine.save()
+
+        # 1. Symptom query: "Fever" -> returns Tablet and Syrup with alternatives & safety prompt
+        res = self.client.post(self.url, {"message": "Fever"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        data = res.json()
+        self.assertEqual(data["intent"], "SYMPTOM_SEARCH")
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["safety_category"], "recommendation_disclaimer")
+        self.assertIn("age group", data["message"].lower())
+        self.assertIn("allergies", data["message"].lower())
+        self.assertIn("pregnant", data["message"].lower())
+        self.assertIn("not a medical prescription", data["message"].lower())
+
+        forms = {item["dosage_form"] for item in data["results"]}
+        self.assertIn("Tablet", forms)
+        self.assertIn("Syrup", forms)
+
+        first = data["results"][0]
+        self.assertIn("medicine_name", first)
+        self.assertIn("dosage_info", first)
+        self.assertIn("strength_level", first)
+        self.assertIn("usage_instructions", first)
+        self.assertIn("side_effects_precautions", first)
+        self.assertTrue(len(first["alternatives"]) >= 1)
+
+        # 2. Multi-turn context follow-up
+        res2 = self.client.post(
+            self.url,
+            {"message": "Child / pediatric patient", "context": data["context"]},
+            format="json",
+        )
+        self.assertEqual(res2.status_code, status.HTTP_200_OK)
+        data2 = res2.json()
+        self.assertIn("pediatric", data2["message"].lower())
+
+        # 3. Topical symptom query: "Skin rash" -> returns Cream
+        res3 = self.client.post(self.url, {"message": "Skin rash"}, format="json")
+        self.assertEqual(res3.status_code, status.HTTP_200_OK)
+        data3 = res3.json()
+        self.assertEqual(data3["intent"], "SYMPTOM_SEARCH")
+        self.assertEqual(data3["results"][0]["dosage_form"], "Cream")
+        self.assertEqual(data3["results"][0]["medicine_name"], "Candid (Clotrimazole)")
+        self.assertEqual(data3["results"][0]["strength_rating"], "Weak (Low Strength)")
+        self.assertIn("Weak (Low Strength)", data3["message"])
+
+    def test_diagnosis_disease_and_cause_queries_return_immediate_recommendations(self):
+        """Diagnosis/disease/cause queries trigger SYMPTOM_SEARCH without advice refusal."""
+        Medicine.objects.create(
+            generic_name="Sumatriptan",
+            brand_name="Suminat",
+            strength="50mg",
+            strength_level="High",
+            dosage_form="Tablet",
+            dosage_instructions="1 tablet at migraine onset",
+            usage_instructions="Swallow whole with water",
+            side_effects_precautions="Strong therapy; consult doctor if heart disease",
+            symptom_tags=["migraine", "headache"],
+        )
+        Medicine.objects.create(
+            generic_name="Pantoprazole Sodium",
+            brand_name="Pan 40",
+            strength="40mg",
+            strength_level="Medium",
+            dosage_form="Tablet",
+            dosage_instructions="1 tablet once daily before breakfast",
+            usage_instructions="Swallow whole 30 min before meal",
+            side_effects_precautions="Do not crush tablet",
+            symptom_tags=["acidity", "gastritis"],
+        )
+
+        for msg, expected_med, expected_rating in [
+            ("medicine for migraine", "Suminat (Sumatriptan)", "Strong (High Strength)"),
+            ("what to take for gastritis", "Pan 40 (Pantoprazole Sodium)", "Medium Strength"),
+            ("diagnosed with migraine", "Suminat (Sumatriptan)", "Strong (High Strength)"),
+        ]:
+            res = self.client.post(self.url, {"message": msg}, format="json")
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            data = res.json()
+            self.assertEqual(data["intent"], "SYMPTOM_SEARCH", f"Failed for {msg}")
+            self.assertEqual(data["status"], "success", f"Failed for {msg}")
+            self.assertEqual(data["results"][0]["medicine_name"], expected_med)
+            self.assertEqual(data["results"][0]["strength_rating"], expected_rating)
+            self.assertIn(expected_rating, data["message"])

@@ -143,8 +143,13 @@ class MedicineSearchView(APIView):
                 "generic_name",
                 "brand_name",
                 "strength",
+                "strength_level",
                 "dosage_form",
                 "pack_size",
+                "dosage_instructions",
+                "usage_instructions",
+                "side_effects_precautions",
+                "symptom_tags",
                 "search_aliases",
             )
         )
@@ -190,8 +195,13 @@ class MedicineSearchView(APIView):
                 "generic_name": d["medicine"]["generic_name"],
                 "brand_name": d["medicine"]["brand_name"],
                 "strength": d["medicine"]["strength"],
+                "strength_level": d["medicine"].get("strength_level", "Medium"),
                 "dosage_form": d["medicine"]["dosage_form"],
                 "pack_size": d["medicine"].get("pack_size"),
+                "dosage_instructions": d["medicine"].get("dosage_instructions", ""),
+                "usage_instructions": d["medicine"].get("usage_instructions", ""),
+                "side_effects_precautions": d["medicine"].get("side_effects_precautions", ""),
+                "symptom_tags": d["medicine"].get("symptom_tags", []),
                 "match_score": d["match_score"],
                 "match_type": d["match_type"],
                 "matched_fields": d["matched_fields"],
@@ -226,6 +236,9 @@ class MedicineSearchView(APIView):
                     continue  # Filter out stores exceeding requested radius
 
             rel_score = med_score_map.get(med.id, 0.5)
+            orig_price = float(inv.original_price) if inv.original_price is not None else None
+            disc_price = float(inv.discounted_price) if inv.discounted_price is not None else None
+            eff_discount = float(inv.effective_discount_percentage)
 
             candidates.append({
                 "inventory_id": inv.id,
@@ -241,6 +254,7 @@ class MedicineSearchView(APIView):
                     "contact_number": pharm.contact_number,
                     "verification_status": pharm.verification_status,
                     "opening_hours": pharm.opening_hours,
+                    "discount_percentage": float(pharm.discount_percentage or 0),
                     "is_demo": pharm.is_demo,
                 },
                 "medicine": {
@@ -249,12 +263,20 @@ class MedicineSearchView(APIView):
                     "generic_name": med.generic_name,
                     "brand_name": med.brand_name,
                     "strength": med.strength,
+                    "strength_level": med.strength_level,
                     "dosage_form": med.dosage_form,
                     "pack_size": med.pack_size,
+                    "dosage_instructions": med.dosage_instructions,
+                    "usage_instructions": med.usage_instructions,
+                    "side_effects_precautions": med.side_effects_precautions,
+                    "symptom_tags": med.symptom_tags or [],
                 },
                 "match_score": rel_score,
                 "quantity": inv.quantity,
-                "unit_price": float(inv.price) if inv.price is not None else None,
+                "unit_price": disc_price if disc_price is not None else orig_price,
+                "original_price": orig_price,
+                "discounted_price": disc_price,
+                "discount_percentage": eff_discount,
                 "last_updated": inv.last_updated,
                 "distance_km": dist_km,
                 "is_demo": inv.is_demo,
@@ -267,6 +289,9 @@ class MedicineSearchView(APIView):
         pharmacy_results = []
         for r in ranked_candidates:
             raw_status = r["display_status"]
+            orig_price = r.get("original_price")
+            disc_price = r.get("discounted_price")
+            eff_price = disc_price if disc_price is not None else r.get("unit_price")
             pharmacy_results.append({
                 "inventory_id": r["inventory_id"],
                 "pharmacy": r["pharmacy"],
@@ -274,7 +299,10 @@ class MedicineSearchView(APIView):
                 "stock_status": raw_status,
                 "stock_label": raw_status.replace("_", " ").title(),
                 "quantity": r["quantity"],
-                "price": f"{r['unit_price']:.2f}" if r.get("unit_price") is not None else None,
+                "price": f"{eff_price:.2f}" if eff_price is not None else None,
+                "original_price": f"{orig_price:.2f}" if orig_price is not None else None,
+                "discounted_price": f"{disc_price:.2f}" if disc_price is not None else None,
+                "discount_percentage": r.get("discount_percentage", 0.0),
                 "distance_km": r.get("distance_km"),
                 "ranking_score": r.get("ranking_score", 0.0),
                 "ranking_reasons": r.get("reason_codes", []),
@@ -354,6 +382,14 @@ class PharmacySearchView(APIView):
             if med_obj:
                 inv_obj = Inventory.objects.filter(pharmacy=pharm, medicine=med_obj).first()
 
+            orig_price = float(inv_obj.original_price) if (inv_obj and inv_obj.original_price is not None) else None
+            disc_price = float(inv_obj.discounted_price) if (inv_obj and inv_obj.discounted_price is not None) else None
+            eff_discount = (
+                float(inv_obj.effective_discount_percentage)
+                if inv_obj
+                else float(pharm.discount_percentage or 0)
+            )
+
             candidates.append({
                 "pharmacy": {
                     "id": pharm.id,
@@ -367,6 +403,7 @@ class PharmacySearchView(APIView):
                     "contact_number": pharm.contact_number,
                     "verification_status": pharm.verification_status,
                     "opening_hours": pharm.opening_hours,
+                    "discount_percentage": float(pharm.discount_percentage or 0),
                     "is_demo": pharm.is_demo,
                 },
                 "medicine": {
@@ -375,11 +412,19 @@ class PharmacySearchView(APIView):
                     "generic_name": med_obj.generic_name,
                     "brand_name": med_obj.brand_name,
                     "strength": med_obj.strength,
+                    "strength_level": med_obj.strength_level,
                     "dosage_form": med_obj.dosage_form,
+                    "dosage_instructions": med_obj.dosage_instructions,
+                    "usage_instructions": med_obj.usage_instructions,
+                    "side_effects_precautions": med_obj.side_effects_precautions,
+                    "symptom_tags": med_obj.symptom_tags or [],
                 } if med_obj else None,
                 "match_score": 1.0,
                 "quantity": inv_obj.quantity if inv_obj else None,
-                "unit_price": float(inv_obj.price) if (inv_obj and inv_obj.price is not None) else None,
+                "unit_price": disc_price if disc_price is not None else orig_price,
+                "original_price": orig_price,
+                "discounted_price": disc_price,
+                "discount_percentage": eff_discount,
                 "last_updated": inv_obj.last_updated if inv_obj else None,
                 "distance_km": dist_km,
                 "is_demo": pharm.is_demo,
@@ -389,13 +434,19 @@ class PharmacySearchView(APIView):
 
         results = []
         for r in ranked_candidates:
+            orig_price = r.get("original_price")
+            disc_price = r.get("discounted_price")
+            eff_price = disc_price if disc_price is not None else r.get("unit_price")
             results.append({
                 "pharmacy": r["pharmacy"],
                 "medicine": r.get("medicine"),
                 "stock_status": r["display_status"] if med_obj else None,
                 "stock_label": r["display_status"].replace("_", " ").title() if med_obj else None,
                 "quantity": r.get("quantity"),
-                "price": f"{r['unit_price']:.2f}" if r.get("unit_price") is not None else None,
+                "price": f"{eff_price:.2f}" if eff_price is not None else None,
+                "original_price": f"{orig_price:.2f}" if orig_price is not None else None,
+                "discounted_price": f"{disc_price:.2f}" if disc_price is not None else None,
+                "discount_percentage": r.get("discount_percentage", 0.0),
                 "distance_km": r.get("distance_km"),
                 "ranking_score": r.get("ranking_score", 0.0),
                 "ranking_explanation": r.get("explanation", ""),

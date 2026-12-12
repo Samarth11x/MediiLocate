@@ -118,6 +118,17 @@ class Pharmacy(models.Model):
         verbose_name="Opening Hours",
         help_text="Structured operational hours schedule",
     )
+    discount_percentage = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[
+            MinValueValidator(Decimal('0.00')),
+            MaxValueValidator(Decimal('90.00')),
+        ],
+        verbose_name="Default Medicine Discount (%)",
+        help_text="Store-wide default discount percentage on medicines (0 to 90%)",
+    )
     is_demo = models.BooleanField(
         default=True,
         db_index=True,
@@ -146,6 +157,13 @@ class Pharmacy(models.Model):
                 ),
                 name='pharmacy_longitude_range',
             ),
+            models.CheckConstraint(
+                check=(
+                    models.Q(discount_percentage__gte=Decimal('0.00'))
+                    & models.Q(discount_percentage__lte=Decimal('90.00'))
+                ),
+                name='pharmacy_discount_percentage_range',
+            ),
         ]
         indexes = [
             models.Index(fields=['city', 'pin_code']),
@@ -160,6 +178,9 @@ class Pharmacy(models.Model):
         if self.longitude is not None:
             if self.longitude < Decimal('-180.0') or self.longitude > Decimal('180.0'):
                 raise ValidationError({'longitude': 'Longitude must be between -180.0 and 180.0 degrees.'})
+        if self.discount_percentage is not None:
+            if self.discount_percentage < Decimal('0.00') or self.discount_percentage > Decimal('90.00'):
+                raise ValidationError({'discount_percentage': 'Discount percentage must be between 0 and 90%.'})
 
     def __str__(self):
         return f"{self.name} ({self.area}, {self.city})"

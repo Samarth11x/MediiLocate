@@ -40,9 +40,10 @@ export default function MediBotDrawer({
     {
       id: 'welcome',
       sender: 'bot',
-      text: 'Hello! I am MediBot, your medicine discovery assistant. I can help you search for medicines, explain stock availability, and answer questions about the MediLocate platform.',
+      text: 'Hello! I am MediBot, your medicine discovery assistant. Ask about any medicine, symptom, or condition (e.g., Cold, Migraine, Acidity, Fungal infection) to see matching forms, dosage guidance, and strength ratings.',
       suggestions: [
         'Find Paracetamol 500mg',
+        'Medicine for cold',
         'What does low stock mean?',
         'How does MediLocate work?',
       ],
@@ -209,6 +210,27 @@ export default function MediBotDrawer({
                   </div>
                 )}
 
+                {/* Medical Safety Warning Banner on Medicine Recommendations */}
+                {(msg.safetyCategory === 'recommendation_disclaimer' ||
+                  (msg.results && msg.results.length > 0 && !msg.results[0]?.pharmacy && !msg.results[0]?.stock_status)) && (
+                  <div
+                    role="note"
+                    aria-label="Medical Safety Warning"
+                    style={{
+                      backgroundColor: '#FFFBEB',
+                      border: '1px solid #FCD34D',
+                      color: '#92400E',
+                      borderRadius: '8px',
+                      padding: '8px 10px',
+                      marginBottom: '8px',
+                      fontSize: '0.72rem',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    <strong>Medical Safety Reminder:</strong> Informational options only — consult a qualified doctor or pharmacist before taking any medicine (especially for Strong medicines or children).
+                  </div>
+                )}
+
                 {/* Message Body */}
                 <div className="chat-bubble__content" style={{ whiteSpace: 'pre-line' }}>
                   {decodeHtmlEntities(msg.text)}
@@ -232,6 +254,15 @@ export default function MediBotDrawer({
                               ? 'stock-badge--out'
                               : 'stock-badge--unknown';
                           const label = item.stock_status_label || item.stock_label || status;
+                          const rawDisc = item.discount_percentage ?? p.discount_percentage ?? 0;
+                          const discPct = Number(rawDisc) || 0;
+                          const formattedDisc = Number.isInteger(discPct)
+                            ? String(discPct)
+                            : Number(discPct.toFixed(2)).toString();
+                          const effPrice = item.discounted_price ?? item.price;
+                          const origPrice = item.original_price;
+                          const fmtEff = effPrice != null ? (typeof effPrice === 'number' ? effPrice.toFixed(2) : effPrice) : null;
+                          const fmtOrig = origPrice != null ? (typeof origPrice === 'number' ? origPrice.toFixed(2) : origPrice) : null;
 
                           return (
                             <div key={item.id || p.id || idx} className="chat-mini-card chat-mini-card--pharmacy">
@@ -242,14 +273,41 @@ export default function MediBotDrawer({
                                   {label}
                                 </span>
                               </div>
-                              <span className="chat-mini-card__specs">
-                                {p.area ? `${decodeHtmlEntities(p.area)}, ` : ''}{decodeHtmlEntities(p.city || '')}
-                              </span>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px', fontSize: '0.6875rem' }}>
-                                {item.price != null && (
-                                  <span style={{ fontWeight: 600, color: 'var(--color-teal-green)' }}>
-                                    ₹{typeof item.price === 'number' ? item.price.toFixed(2) : item.price}
+                              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                                <span className="chat-mini-card__specs">
+                                  {p.area ? `${decodeHtmlEntities(p.area)}, ` : ''}{decodeHtmlEntities(p.city || '')}
+                                </span>
+                                {discPct > 0 && (
+                                  <span
+                                    style={{
+                                      display: 'inline-block',
+                                      padding: '1px 6px',
+                                      borderRadius: '999px',
+                                      fontSize: '0.625rem',
+                                      fontWeight: 700,
+                                      backgroundColor: '#ECFDF5',
+                                      color: '#047857',
+                                      border: '1px solid #6EE7B7',
+                                    }}
+                                  >
+                                    {formattedDisc}% OFF on Medicines
                                   </span>
+                                )}
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px', fontSize: '0.6875rem' }}>
+                                {fmtEff != null && (
+                                  discPct > 0 && fmtOrig != null ? (
+                                    <span style={{ fontWeight: 700, color: 'var(--color-teal-green)', display: 'inline-flex', alignItems: 'baseline', gap: '5px' }}>
+                                      <span>₹{fmtEff}</span>
+                                      <del style={{ fontSize: '0.625rem', color: '#94A3B8', fontWeight: 500 }}>
+                                        ₹{fmtOrig}
+                                      </del>
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontWeight: 600, color: 'var(--color-teal-green)' }}>
+                                      ₹{fmtEff}
+                                    </span>
+                                  )
                                 )}
                                 {item.distance_km != null && (
                                   <span style={{ color: 'var(--color-text-muted)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
@@ -275,14 +333,107 @@ export default function MediBotDrawer({
                         <span className="chat-bubble__results-title">Found Medicines:</span>
                         {msg.results.map((item, idx) => {
                           const m = item.medicine || item;
+                          const medName =
+                            item.medicine_name ||
+                            (m.brand_name ? `${m.brand_name} (${m.generic_name})` : m.generic_name);
+                          const dosageForm = item.dosage_form || m.dosage_form || '';
+                          const strengthLevel = item.strength_level || m.strength_level || '';
+                          const strengthRating =
+                            item.strength_rating ||
+                            (strengthLevel === 'High'
+                              ? 'Strong (High Strength)'
+                              : strengthLevel === 'Low'
+                              ? 'Weak (Low Strength)'
+                              : strengthLevel
+                              ? 'Medium Strength'
+                              : '');
+                          const dosageInfo = item.dosage_info || m.dosage_instructions || '';
+                          const usageInfo = item.usage_instructions || m.usage_instructions || '';
+                          const sideEffects = item.side_effects_precautions || m.side_effects_precautions || '';
+                          const alternatives = Array.isArray(item.alternatives) ? item.alternatives : [];
+                          const strengthSpec = `${m.strength || ''} ${dosageForm}`.trim();
+
+                          const levelColors =
+                            strengthLevel === 'High'
+                              ? { bg: '#FEF2F2', color: '#B91C1C', border: '#FECACA' }
+                              : strengthLevel === 'Low'
+                              ? { bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' }
+                              : { bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' };
+
                           return (
-                            <div key={m.id || idx} className="chat-mini-card">
-                              <span className="chat-mini-card__name">
-                                {decodeHtmlEntities(m.brand_name ? `${m.brand_name} (${m.generic_name})` : m.generic_name)}
-                              </span>
-                              <span className="chat-mini-card__specs">
-                                {decodeHtmlEntities(`${m.strength || ''} ${m.dosage_form || ''}`.trim())}
-                              </span>
+                            <div key={m.id || idx} className="chat-mini-card" style={{ gap: '4px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '6px', flexWrap: 'wrap' }}>
+                                <span className="chat-mini-card__name">
+                                  {decodeHtmlEntities(medName)}
+                                </span>
+                                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                                  {dosageForm && (
+                                    <span style={{
+                                      padding: '1px 6px',
+                                      borderRadius: '999px',
+                                      fontSize: '0.625rem',
+                                      fontWeight: 700,
+                                      backgroundColor: '#F0FDFA',
+                                      color: '#0F766E',
+                                      border: '1px solid #99F6E4',
+                                    }}>
+                                      {decodeHtmlEntities(dosageForm)}
+                                    </span>
+                                  )}
+                                  {strengthRating && (
+                                    <span style={{
+                                      padding: '1px 6px',
+                                      borderRadius: '999px',
+                                      fontSize: '0.625rem',
+                                      fontWeight: 700,
+                                      backgroundColor: levelColors.bg,
+                                      color: levelColors.color,
+                                      border: `1px solid ${levelColors.border}`,
+                                    }}>
+                                      {decodeHtmlEntities(strengthRating)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {strengthSpec && (
+                                <span className="chat-mini-card__specs">
+                                  {decodeHtmlEntities(strengthSpec)}
+                                </span>
+                              )}
+
+                              {dosageInfo && (
+                                <div style={{ fontSize: '0.72rem', color: '#1E293B', lineHeight: 1.35 }}>
+                                  <strong>Dosage:</strong> {decodeHtmlEntities(dosageInfo)}
+                                </div>
+                              )}
+
+                              {usageInfo && (
+                                <div style={{ fontSize: '0.72rem', color: '#334155', lineHeight: 1.35 }}>
+                                  <strong>Usage:</strong> {decodeHtmlEntities(usageInfo)}
+                                </div>
+                              )}
+
+                              {sideEffects && (
+                                <div style={{ fontSize: '0.71rem', color: '#9A3412', lineHeight: 1.35 }}>
+                                  <strong>Precautions:</strong> {decodeHtmlEntities(sideEffects)}
+                                </div>
+                              )}
+
+                              {alternatives.length > 0 && (
+                                <div style={{ fontSize: '0.7rem', color: '#475569', marginTop: '2px' }}>
+                                  <strong>Alternatives:</strong>{' '}
+                                  {alternatives
+                                    .map((alt) =>
+                                      typeof alt === 'string'
+                                        ? decodeHtmlEntities(alt)
+                                        : decodeHtmlEntities(
+                                            `${alt.medicine_name}${alt.dosage_form ? ` [${alt.dosage_form}]` : ''}`
+                                          )
+                                    )
+                                    .join(', ')}
+                                </div>
+                              )}
                             </div>
                           );
                         })}

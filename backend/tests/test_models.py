@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from apps.pharmacies.models import Pharmacy, VerificationStatus
-from apps.medicines.models import Medicine
+from apps.medicines.models import Medicine, DosageForm, StrengthLevel
 from apps.inventory.models import Inventory
 
 class PharmacyModelTests(TestCase):
@@ -103,6 +103,42 @@ class MedicineModelTests(TestCase):
             dosage_form="Tablet",
         )
         self.assertEqual(str(medicine), "Paracetamol 650mg Tablet")
+        self.assertEqual(medicine.strength_level, StrengthLevel.MEDIUM)
+        self.assertEqual(medicine.symptom_tags, [])
+
+    def test_medicine_all_dosage_forms_and_clinical_fields(self):
+        """All 12 dosage forms and clinical guidance fields validate cleanly."""
+        expected_forms = [
+            "Tablet", "Capsule", "Syrup", "Suspension", "Cream", "Ointment",
+            "Gel", "Drops", "Inhaler", "Injection", "Powder", "Spray",
+        ]
+        self.assertEqual([c.value for c in DosageForm], expected_forms)
+
+        for idx, form in enumerate(expected_forms):
+            med = Medicine(
+                generic_name=f"TestCompound{idx}",
+                strength="10mg",
+                strength_level="High",
+                dosage_form=form.lower(),  # tests case-insensitive normalization
+                dosage_instructions="Take as directed",
+                usage_instructions="Use after meals",
+                side_effects_precautions="Keep out of reach of children",
+                symptom_tags=["fever", "cold"],
+            )
+            med.full_clean()
+            med.save()
+            self.assertEqual(med.dosage_form, form)
+            self.assertEqual(med.strength_level, StrengthLevel.HIGH)
+
+    def test_medicine_invalid_dosage_form_rejected(self):
+        """Unsupported dosage forms fail model validation."""
+        invalid_med = Medicine(
+            generic_name="InvalidDrug",
+            strength="10mg",
+            dosage_form="UnknownForm",
+        )
+        with self.assertRaises(ValidationError):
+            invalid_med.full_clean()
 
 
 class InventoryModelTests(TestCase):
@@ -207,3 +243,39 @@ class InventoryModelTests(TestCase):
         # Available (>= 10)
         inv.quantity = 15
         self.assertEqual(inv.get_availability_status(low_stock_threshold=10)[0], "AVAILABLE")
+
+    def test_pharmacy_and_inventory_discount_calculation_and_bounds(self):
+        """Pharmacy default discount, per-item override, and 0-90% validation work accurately."""
+        self.pharmacy.discount_percentage = Decimal("15.00")
+        self.pharmacy.full_clean()
+        self.pharmacy.save()
+
+        # Inherits pharmacy discount when inventory.discount_percentage is None
+        inv = Inventory.objects.create(
+            pharmacy=self.pharmacy,
+            medicine=self.medicine,
+            quantity=12,
+            price=Decimal("100.00"),
+        )
+        self.assertEqual(inv.effective_discount_percentage, Decimal("15.00"))
+        self.assertEqual(inv.original_price, Decimal("100.00"))
+        self.assertEqual(inv.discounted_price, Decimal("85.00"))
+
+        # Override takes precedence (including explicit 0% override)
+        inv.discount_percentage = Decimal("25.00")
+        inv.full_clean()
+        self.assertEqual(inv.effective_discount_percentage, Decimal("25.00"))
+        self.assertEqual(inv.discounted_price, Decimal("75.00"))
+
+        inv.discount_percentage = Decimal("0.00")
+        self.assertEqual(inv.effective_discount_percentage, Decimal("0.00"))
+        self.assertEqual(inv.discounted_price, Decimal("100.00"))
+
+        # Out-of-bounds rejected
+        self.pharmacy.discount_percentage = Decimal("95.00")
+        with self.assertRaises(ValidationError):
+            self.pharmacy.full_clean()
+
+        inv.discount_percentage = Decimal("-5.00")
+        with self.assertRaises(ValidationError):
+            inv.full_clean()

@@ -15,8 +15,10 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework import status
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from apps.accounts.models import UserProfile, UserRole, AuditLog
 from apps.pharmacies.models import Pharmacy, VerificationStatus
+from apps.pharmacies.spreadsheet import build_template_xlsx_bytes, parse_xlsx_bytes
 from apps.medicines.models import Medicine
 from apps.inventory.models import Inventory
 
@@ -433,3 +435,191 @@ class AuthAndPortalTests(TestCase):
             'quantity': 10
         }, format='json')
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    # --------------------------------------------------------------------------
+    # Pharmacy Approval Flow, Login Role Checks, Bulk CSV/XLSX & Template Tests
+    # --------------------------------------------------------------------------
+
+    def test_pharmacist_create_pharmacy_starts_pending_until_admin_approves(self):
+        """New pharmacy created via PharmacistPharmacyView stays PENDING until Admin approves."""
+        fresh_pharma = User.objects.create_user(
+            username='fresh_pharma',
+            email='fresh@test.local',
+            password='Password123!'
+        )
+        UserProfile.objects.create(user=fresh_pharma, role=UserRole.PHARMACIST)
+        self.client.force_login(fresh_pharma)
+
+        res = self.client.post(reverse('pharmacist-pharmacy'), {
+            'name': 'Fresh Care Pharmacy',
+            'license_number': 'DL-NEW-101',
+            'address': '10 Market St',
+            'area': 'Tilakwadi',
+            'city': 'Belagavi',
+            'pin_code': '590006',
+        }, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data['verification_status'], VerificationStatus.PENDING)
+
+        # Inventory remains locked while PENDING
+        inv_res = self.client.post(reverse('pharmacist-inventory-list'), {
+            'medicine_id': self.medicine.id,
+            'quantity': 10,
+        }, format='json')
+        self.assertEqual(inv_res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_login_returns_pharmacy_verification_notice_and_validates_expected_role(self):
+        """Login returns verification_notice for PENDING/REJECTED pharmacists and checks expected_role."""
+        login_url = reverse('auth-login')
+
+        # Role mismatch fails cleanly
+        res_mismatch = self.client.post(login_url, {
+            'username': 'pharma_pending',
+            'password': 'Password123!',
+            'expected_role': 'USER',
+        }, format='json')
+        self.assertEqual(res_mismatch.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Matching role succeeds with PENDING notice
+        res_pending = self.client.post(login_url, {
+            'username': 'pharma_pending',
+            'password': 'Password123!',
+            'expected_role': 'PHARMACIST',
+        }, format='json')
+        self.assertEqual(res_pending.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_pending.data['pharmacy_status'], 'PENDING')
+        self.assertIn('awaiting administrator approval', res_pending.data['verification_notice'])
+
+        # Rejected pharmacy returns rejection reason
+        self.pharmacy_2.verification_status = VerificationStatus.REJECTED
+        self.pharmacy_2.rejection_reason = 'Expired drug license'
+        self.pharmacy_2.save()
+        res_rejected = self.client.post(login_url, {
+            'username': 'pharma_pending',
+            'password': 'Password123!',
+            'expected_role': 'PHARMACIST',
+        }, format='json')
+        self.assertEqual(res_rejected.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_rejected.data['pharmacy_status'], 'REJECTED')
+        self.assertEqual(res_rejected.data['rejection_reason'], 'Expired drug license')
+        self.assertIn('Expired drug license', res_rejected.data['verification_notice'])
+
+    def test_bulk_inventory_json_csv_xlsx_and_template_download(self):
+        """Bulk import handles JSON, CSV, and XLSX uploads with created/updated/errors and template download."""
+        self.client.force_login(self.verified_pharma_user)
+
+        # 1. Template download (CSV and XLSX)
+        template_url = reverse('pharmacist-inventory-template')
+        csv_tpl = self.client.get(template_url)
+        self.assertEqual(csv_tpl.status_code, status.HTTP_200_OK)
+        self.assertIn('text/csv', csv_tpl['Content-Type'])
+        csv_body = csv_tpl.content.decode('utf-8')
+        self.assertIn('Tablet', csv_body)
+        self.assertIn('Syrup', csv_body)
+        self.assertIn('Cream', csv_body)
+
+        xlsx_tpl = self.client.get(f"{template_url}?file_format=xlsx")
+        self.assertEqual(xlsx_tpl.status_code, status.HTTP_200_OK)
+        self.assertIn('spreadsheetml', xlsx_tpl['Content-Type'])
+        parsed_tpl_rows = parse_xlsx_bytes(xlsx_tpl.content)
+        self.assertEqual(len(parsed_tpl_rows), 3)
+        self.assertEqual({r['dosage_form'] for r in parsed_tpl_rows}, {'Tablet', 'Syrup', 'Cream'})
+
+        # 2. Upload the generated XLSX template directly to bulk endpoint
+        bulk_url = reverse('pharmacist-inventory-bulk')
+        xlsx_file = SimpleUploadedFile(
+            'template.xlsx',
+            xlsx_tpl.content,
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        res_xlsx = self.client.post(bulk_url, {'file': xlsx_file}, format='multipart')
+        self.assertEqual(res_xlsx.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_xlsx.data['created'], 3)
+        self.assertEqual(res_xlsx.data['updated'], 0)
+        self.assertEqual(res_xlsx.data['errors'], [])
+
+        clotrimazole = Medicine.objects.get(generic_name='Clotrimazole', dosage_form='Cream')
+        self.assertEqual(clotrimazole.strength_level, 'Low')
+        self.assertIn('skin rash', clotrimazole.symptom_tags)
+        self.assertIn('thin layer', clotrimazole.usage_instructions.lower())
+
+        # 3. Upload CSV with 1 update + 1 invalid row -> reports updated=1 and row-level error
+        csv_content = (
+            "generic_name,brand_name,dosage_form,strength,strength_level,quantity,price,symptom_tags\n"
+            "Paracetamol,Crocin,Tablet,500mg,Medium,99,27.00,\"fever, headache\"\n"
+            "BadMed,BrandX,NotAForm,10mg,Medium,-5,10.00,pain\n"
+        ).encode('utf-8')
+        csv_file = SimpleUploadedFile('stock.csv', csv_content, content_type='text/csv')
+        res_csv = self.client.post(bulk_url, {'file': csv_file}, format='multipart')
+        self.assertEqual(res_csv.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_csv.data['created'], 0)
+        self.assertEqual(res_csv.data['updated'], 1)
+        self.assertEqual(len(res_csv.data['errors']), 1)
+        self.assertEqual(res_csv.data['errors'][0]['row'], 2)
+
+        # 4. JSON bulk payload still works with new fields
+        res_json = self.client.post(bulk_url, {
+            'items': [
+                {
+                    'generic_name': 'Otrivin',
+                    'dosage_form': 'Drops',
+                    'strength': '0.1%',
+                    'strength_level': 'Low',
+                    'quantity': 12,
+                    'price': '85.00',
+                    'dosage_instructions': '2 drops per nostril twice daily',
+                    'usage_instructions': 'Tilt head back while instilling drops',
+                    'side_effects_precautions': 'Do not use for more than 5 consecutive days',
+                    'symptom_tags': ['nasal congestion', 'cold'],
+                }
+            ]
+        }, format='json')
+        self.assertEqual(res_json.status_code, status.HTTP_200_OK)
+        self.assertEqual(res_json.data['created'], 1)
+        self.assertEqual(res_json.data['errors'], [])
+        self.assertTrue(Medicine.objects.filter(generic_name='Otrivin', dosage_form='Drops').exists())
+
+    def test_pharmacist_store_and_item_discount_endpoints(self):
+        """Verified pharmacist can update store discount %, per-item override, and bulk CSV discount column."""
+        self.client.force_login(self.verified_pharma_user)
+
+        # Invalid store discount (>90) rejected
+        bad_pharm = self.client.post(reverse('pharmacist-pharmacy'), {
+            'name': self.pharmacy_1.name,
+            'license_number': self.pharmacy_1.license_number,
+            'discount_percentage': 95,
+        }, format='json')
+        self.assertEqual(bad_pharm.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Valid store discount persisted
+        ok_pharm = self.client.post(reverse('pharmacist-pharmacy'), {
+            'name': self.pharmacy_1.name,
+            'license_number': self.pharmacy_1.license_number,
+            'discount_percentage': '15.00',
+        }, format='json')
+        self.assertEqual(ok_pharm.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(ok_pharm.data['discount_percentage'], '15.00')
+
+        # Add inventory inheriting store discount
+        add_res = self.client.post(reverse('pharmacist-inventory-list'), {
+            'medicine_id': self.medicine.id,
+            'quantity': 20,
+            'price': '100.00',
+        }, format='json')
+        self.assertEqual(add_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(add_res.data['discount_percentage'], 15.0)
+        self.assertIsNone(add_res.data['discount_override'])
+        self.assertEqual(add_res.data['original_price'], '100.00')
+        self.assertEqual(add_res.data['discounted_price'], '85.00')
+
+        # Update inventory with per-medicine 25% override, then clear override
+        detail_url = reverse('pharmacist-inventory-detail', kwargs={'pk': add_res.data['id']})
+        upd_res = self.client.put(detail_url, {'discount_percentage': 25}, format='json')
+        self.assertEqual(upd_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(upd_res.data['discount_percentage'], 25.0)
+        self.assertEqual(upd_res.data['discounted_price'], '75.00')
+
+        clear_res = self.client.put(detail_url, {'discount_percentage': None}, format='json')
+        self.assertEqual(clear_res.status_code, status.HTTP_200_OK)
+        self.assertIsNone(clear_res.data['discount_override'])
+        self.assertEqual(clear_res.data['discount_percentage'], 15.0)

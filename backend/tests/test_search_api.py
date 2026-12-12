@@ -343,3 +343,43 @@ class SearchApiEndpointTests(TestCase):
         first_pharm = data["pharmacies"][0]
         self.assertEqual(first_pharm["medicine"]["id"], self.med_pcm_500.id)
         self.assertIn("DEMO MODE", data["demo_notice"])
+
+    def test_search_apis_return_pharmacy_and_inventory_discounts(self):
+        """Medicine and pharmacy search APIs return discount_percentage, original_price, and discounted_price."""
+        self.pharm_verified_1.discount_percentage = Decimal("20.00")
+        self.pharm_verified_1.save()
+        self.pharm_verified_2.discount_percentage = Decimal("10.00")
+        self.pharm_verified_2.save()
+
+        # Override discount on pharm_verified_2's inventory to 25%
+        inv_2 = Inventory.objects.get(pharmacy=self.pharm_verified_2, medicine=self.med_pcm_500)
+        inv_2.price = Decimal("200.00")
+        inv_2.discount_percentage = Decimal("25.00")
+        inv_2.save()
+
+        inv_1 = Inventory.objects.get(pharmacy=self.pharm_verified_1, medicine=self.med_pcm_500)
+        inv_1.price = Decimal("100.00")
+        inv_1.save()
+
+        res_med = self.client.get(self.medicines_url, {"query": "Paracetamol 500mg"})
+        self.assertEqual(res_med.status_code, status.HTTP_200_OK)
+        pharms = res_med.json()["pharmacies"]
+
+        p1_res = next(p for p in pharms if p["pharmacy"]["id"] == self.pharm_verified_1.id)
+        self.assertEqual(p1_res["pharmacy"]["discount_percentage"], 20.0)
+        self.assertEqual(p1_res["discount_percentage"], 20.0)
+        self.assertEqual(p1_res["original_price"], "100.00")
+        self.assertEqual(p1_res["discounted_price"], "80.00")
+        self.assertEqual(p1_res["price"], "80.00")
+
+        p2_res = next(p for p in pharms if p["pharmacy"]["id"] == self.pharm_verified_2.id)
+        self.assertEqual(p2_res["pharmacy"]["discount_percentage"], 10.0)
+        self.assertEqual(p2_res["discount_percentage"], 25.0)
+        self.assertEqual(p2_res["original_price"], "200.00")
+        self.assertEqual(p2_res["discounted_price"], "150.00")
+
+        res_ph = self.client.get(self.pharmacies_url, {"medicine_id": self.med_pcm_500.id})
+        self.assertEqual(res_ph.status_code, status.HTTP_200_OK)
+        ph1_dir = next(p for p in res_ph.json()["pharmacies"] if p["pharmacy"]["id"] == self.pharm_verified_1.id)
+        self.assertEqual(ph1_dir["discounted_price"], "80.00")
+        self.assertEqual(ph1_dir["original_price"], "100.00")

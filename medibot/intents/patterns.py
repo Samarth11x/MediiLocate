@@ -12,6 +12,7 @@ class IntentType:
     MEDICAL_ADVICE = "MEDICAL_ADVICE"
     GREETING = "GREETING"
     MEDICINE_SEARCH = "MEDICINE_SEARCH"
+    SYMPTOM_SEARCH = "SYMPTOM_SEARCH"
     PHARMACY_SEARCH = "PHARMACY_SEARCH"
     HOW_IT_WORKS = "HOW_IT_WORKS"
     PHARMACY_ONBOARDING = "PHARMACY_ONBOARDING"
@@ -59,5 +60,26 @@ GENERIC_MEDICINE_QUERY_PATTERN = re.compile(
 # Specific Medicine search prefixes
 MEDICINE_SEARCH_PREFIX_PATTERN = re.compile(
     r"^(?:find|search for|search|lookup|look for|locate|do you have|where can i find|where can i get|i need|i want|check stock of)\s+(.+)$",
+    re.IGNORECASE,
+)
+
+# Symptom, Disease, Diagnosis & Cause keywords (informational discovery, never prescribing)
+SYMPTOM_KEYWORDS_PATTERN = re.compile(
+    r"\b(?:"
+    r"cold|common cold|runny nose|sneezing|nasal congestion|blocked nose|sinus|sinusitis|"
+    r"fever|high temperature|viral fever|chills|dengue|malaria|typhoid|flu|influenza|"
+    r"cough|dry cough|wet cough|sore throat|throat irritation|tonsillitis|bronchitis|"
+    r"skin rash|rash|itching|fungal infection|ringworm|candidiasis|eczema|dermatitis|skin irritation|skin infection|"
+    r"acidity|acid reflux|heartburn|indigestion|gas|bloating|gastritis|ulcer|gerd|"
+    r"allergy|allergies|allergic|allergic rhinitis|hives|urticaria|"
+    r"body pain|body ache|headache|migraine|joint pain|muscle pain|back pain|toothache|pain relief|inflammation|"
+    r"eye irritation|red eye|dry eyes|conjunctivitis|eye infection|ear pain|ear infection|"
+    r"asthma|wheezing|breathlessness|diarrhea|vomiting|nausea|dehydration|infection|bacterial infection"
+    r")\b",
+    re.IGNORECASE,
+)
+
+SYMPTOM_PREFIX_PATTERN = re.compile(
+    r"^(?:i have|i am having|i'?ve got|diagnosed with|i was diagnosed with|suffering from|experiencing|treatment for|remedy for|medicines? for|medications? for|tablets? for|syrups? for|creams? for|ointments? for|gels? for|drops? for|inhalers? for|sprays? for|what to take for|what to use for|options? for|relief for|help with|cure for|for)\s+(.+)$",
     re.IGNORECASE,
 )

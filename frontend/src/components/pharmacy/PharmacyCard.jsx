@@ -30,11 +30,20 @@ export default function PharmacyCard({ pharmacyItem }) {
   const {
     quantity,
     price,
+    original_price,
+    discounted_price,
+    discount_percentage,
     distance_km,
     ranking_score,
     ranking_explanation,
     is_demo,
   } = pharmacyItem;
+
+  const rawDiscount = discount_percentage ?? pharmacy.discount_percentage ?? 0;
+  const discountPct = Number(rawDiscount) || 0;
+  const formattedDiscount = Number.isInteger(discountPct)
+    ? String(discountPct)
+    : Number(discountPct.toFixed(2)).toString();
 
   const stockStatus = (pharmacyItem.stock_status || pharmacyItem.stock_state || 'UNKNOWN').toUpperCase();
 
@@ -89,6 +98,25 @@ export default function PharmacyCard({ pharmacyItem }) {
               </svg>
               Verified Store
             </span>
+            {discountPct > 0 && (
+              <span
+                className="discount-chip"
+                title={`${formattedDiscount}% store discount on medicines`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  backgroundColor: '#ECFDF5',
+                  color: '#047857',
+                  border: '1px solid #6EE7B7',
+                }}
+              >
+                {formattedDiscount}% OFF on Medicines
+              </span>
+            )}
           </div>
           <h3 className="pharmacy-card__name">{pharmacy.name}</h3>
           <p className="pharmacy-card__address">
@@ -129,12 +157,26 @@ export default function PharmacyCard({ pharmacyItem }) {
           </div>
         )}
 
-        {price != null ? (
+        {price != null || discounted_price != null ? (
           <div className="pharmacy-card__detail-item">
-            <span className="pharmacy-card__detail-label">Unit Price</span>
-            <span className="pharmacy-card__detail-value pharmacy-card__detail-value--price">
-              ₹{price}
+            <span className="pharmacy-card__detail-label">
+              {discountPct > 0 ? 'Discounted Price' : 'Unit Price'}
             </span>
+            {discountPct > 0 && original_price != null && (discounted_price ?? price) != null ? (
+              <span
+                className="pharmacy-card__detail-value pharmacy-card__detail-value--price"
+                style={{ display: 'inline-flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' }}
+              >
+                <span>₹{discounted_price ?? price}</span>
+                <del style={{ fontSize: '0.78rem', color: '#94A3B8', fontWeight: 500 }}>
+                  ₹{original_price}
+                </del>
+              </span>
+            ) : (
+              <span className="pharmacy-card__detail-value pharmacy-card__detail-value--price">
+                ₹{price ?? discounted_price}
+              </span>
+            )}
           </div>
         ) : (
           <div className="pharmacy-card__detail-item">

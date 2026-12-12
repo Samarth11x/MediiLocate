@@ -3,6 +3,7 @@ Serializers for authentication, user profiles, and administrative auditing.
 Ensures zero credential leakage and enforces strict role validation.
 """
 
+from decimal import Decimal
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
@@ -82,6 +83,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
                     'pin_code': pharmacy.pin_code,
                     'contact_number': pharmacy.contact_number,
                     'license_number': pharmacy.license_number,
+                    'discount_percentage': float(pharmacy.discount_percentage or 0),
                     'verification_status': pharmacy.verification_status,
                     'rejection_reason': pharmacy.rejection_reason,
                 }
@@ -111,6 +113,14 @@ class RegisterSerializer(serializers.Serializer):
     city = serializers.CharField(max_length=100, required=False, allow_blank=True)
     pin_code = serializers.CharField(max_length=10, required=False, allow_blank=True)
     contact_number = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    discount_percentage = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        min_value=Decimal('0.00'),
+        max_value=Decimal('90.00'),
+        required=False,
+        default=Decimal('0.00'),
+    )
 
     def validate_username(self, value):
         if User.objects.filter(username__iexact=value).exists():
@@ -156,6 +166,7 @@ class RegisterSerializer(serializers.Serializer):
             pin_code = validated_data.get('pin_code') or "560001"
             contact_number = validated_data.get('contact_number') or phone_number
             license_number = validated_data.get('license_number') or "PENDING-LIC"
+            discount_percentage = validated_data.get('discount_percentage', Decimal('0.00'))
 
             Pharmacy.objects.create(
                 name=pharmacy_name,
@@ -166,6 +177,7 @@ class RegisterSerializer(serializers.Serializer):
                 pin_code=pin_code,
                 contact_number=contact_number,
                 license_number=license_number,
+                discount_percentage=discount_percentage,
                 verification_status=VerificationStatus.PENDING,
                 is_demo=True
             )

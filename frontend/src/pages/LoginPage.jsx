@@ -12,6 +12,7 @@ export default function LoginPage() {
   const { login } = useAuth();
   const { navigate } = useRouter();
 
+  const [loginTab, setLoginTab] = useState('USER'); // 'USER' | 'PHARMACIST' | 'ADMIN'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -23,6 +24,14 @@ export default function LoginPage() {
     import.meta.env.MODE === 'test'
   );
 
+  const roleTabs = [
+    { id: 'USER', label: 'Patient Login', subtitle: 'Search medicines and compare nearby pharmacy availability', placeholder: 'e.g. patient_demo' },
+    { id: 'PHARMACIST', label: 'Pharmacy Login', subtitle: 'Manage your pharmacy profile, stock, and CSV/Excel inventory', placeholder: 'e.g. pharmacist_demo_01' },
+    { id: 'ADMIN', label: 'Admin Login', subtitle: 'Verify pharmacy applications, manage formulary, and audit logs', placeholder: 'e.g. admin_demo' },
+  ];
+
+  const activeTabConfig = roleTabs.find((t) => t.id === loginTab) || roleTabs[0];
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
@@ -33,7 +42,7 @@ export default function LoginPage() {
 
     setIsSubmitting(true);
     try {
-      const res = await login(username.trim(), password);
+      const res = await login(username.trim(), password, loginTab);
       const role = res?.user?.role;
       if (role === 'ADMIN' || res?.user?.is_admin) {
         navigate('/admin/dashboard');
@@ -49,7 +58,10 @@ export default function LoginPage() {
     }
   };
 
-  const handleQuickFill = (u, p) => {
+  const handleQuickFill = (u, p, targetTab = null) => {
+    if (targetTab) {
+      setLoginTab(targetTab);
+    }
     setUsername(u);
     setPassword(p);
     setError(null);
@@ -119,9 +131,77 @@ export default function LoginPage() {
             Sign In to MediLocate
           </h1>
           <p style={{ color: '#64748B', fontSize: '0.9rem', marginTop: '6px' }}>
-            Access your patient, pharmacist, or administrator portal
+            {activeTabConfig.subtitle}
           </p>
         </div>
+
+        {/* Role Selection Tabs */}
+        <div
+          role="tablist"
+          aria-label="Login Portal Role"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: '6px',
+            padding: '4px',
+            backgroundColor: '#F1F5F9',
+            borderRadius: '10px',
+            marginBottom: '20px',
+            border: '1px solid #E2E8F0',
+          }}
+        >
+          {roleTabs.map((tab) => {
+            const isActive = loginTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  setLoginTab(tab.id);
+                  setError(null);
+                }}
+                style={{
+                  padding: '9px 6px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: isActive ? '#FFFFFF' : 'transparent',
+                  color: isActive ? 'var(--color-teal-700, #0F766E)' : '#475569',
+                  fontWeight: isActive ? 700 : 500,
+                  fontSize: '0.8rem',
+                  cursor: 'pointer',
+                  boxShadow: isActive ? '0 1px 3px rgba(15, 23, 42, 0.1)' : 'none',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {loginTab === 'PHARMACIST' && (
+          <div style={{
+            backgroundColor: '#F0FDFA',
+            border: '1px solid #99F6E4',
+            borderRadius: '8px',
+            padding: '10px 12px',
+            marginBottom: '18px',
+            fontSize: '0.82rem',
+            color: '#115E59',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '8px',
+            flexWrap: 'wrap',
+          }}>
+            <span>New pharmacy partner? Register for admin verification.</span>
+            <Link to="/pharmacist/register" style={{ color: '#0F766E', fontWeight: 700, textDecoration: 'underline' }}>
+              Register Pharmacy →
+            </Link>
+          </div>
+        )}
 
         {error && (
           <div role="alert" style={{
@@ -162,7 +242,7 @@ export default function LoginPage() {
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. patient_demo"
+              placeholder={activeTabConfig.placeholder}
               required
               style={{
                 width: '100%',
@@ -246,7 +326,7 @@ export default function LoginPage() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               <button
                 type="button"
-                onClick={() => handleQuickFill('patient_demo', 'PatientPass123!')}
+                onClick={() => handleQuickFill('patient_demo', 'PatientPass123!', 'USER')}
                 style={{
                   padding: '6px 10px',
                   fontSize: '0.78rem',
@@ -262,7 +342,7 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickFill('patient_demo_01', 'PatientPass123!')}
+                onClick={() => handleQuickFill('patient_demo_01', 'PatientPass123!', 'USER')}
                 style={{
                   padding: '6px 10px',
                   fontSize: '0.78rem',
@@ -278,7 +358,7 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickFill('pharmacist_demo_01', 'PharmaPass123!')}
+                onClick={() => handleQuickFill('pharmacist_demo_01', 'PharmaPass123!', 'PHARMACIST')}
                 style={{
                   padding: '6px 10px',
                   fontSize: '0.78rem',
@@ -294,7 +374,7 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickFill('pharmacist_demo_pending', 'PharmaPass123!')}
+                onClick={() => handleQuickFill('pharmacist_demo_pending', 'PharmaPass123!', 'PHARMACIST')}
                 style={{
                   padding: '6px 10px',
                   fontSize: '0.78rem',
@@ -310,7 +390,7 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickFill('pharmacist_demo_rejected', 'PharmaPass123!')}
+                onClick={() => handleQuickFill('pharmacist_demo_rejected', 'PharmaPass123!', 'PHARMACIST')}
                 style={{
                   padding: '6px 10px',
                   fontSize: '0.78rem',
@@ -326,7 +406,7 @@ export default function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => handleQuickFill('admin_demo', 'AdminDemoPass123!')}
+                onClick={() => handleQuickFill('admin_demo', 'AdminDemoPass123!', 'ADMIN')}
                 style={{
                   padding: '6px 10px',
                   fontSize: '0.78rem',

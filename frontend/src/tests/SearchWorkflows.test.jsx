@@ -332,4 +332,73 @@ describe('MediLocate AI - Phase 6: Medicine Search & Pharmacy Availability Workf
       expect(screen.getByText(/Location permission was denied\. You can still search medicines without proximity ranking\./i)).toBeInTheDocument();
     });
   });
+
+  it('8. Displays pharmacy discount percentage badge and original strikethrough MRP beside discounted price', async () => {
+    const discountedPayload = {
+      query: 'Paracetamol',
+      total_medicines: 1,
+      total_pharmacies: 1,
+      medicines: [
+        {
+          id: 1,
+          generic_name: 'Paracetamol',
+          brand_name: 'Crocin',
+          strength: '500mg',
+          dosage_form: 'Tablet',
+          pack_size: 'Strip of 10',
+        },
+      ],
+      pharmacies: [
+        {
+          inventory_id: 201,
+          pharmacy: {
+            id: 50,
+            name: 'Discounted Apollo Pharmacy',
+            area: 'Tilakwadi',
+            city: 'Belagavi',
+            pin_code: '590006',
+            discount_percentage: 15,
+            is_demo: true,
+          },
+          medicine: {
+            id: 1,
+            name: 'Crocin (Paracetamol 500mg)',
+            generic_name: 'Paracetamol',
+            brand_name: 'Crocin',
+            strength: '500mg',
+          },
+          stock_status: 'AVAILABLE',
+          stock_label: 'In Stock',
+          quantity: 30,
+          price: '85.00',
+          original_price: '100.00',
+          discounted_price: '85.00',
+          discount_percentage: 15,
+          is_demo: true,
+        },
+      ],
+    };
+
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => discountedPayload,
+    });
+
+    renderSearchPortal();
+    fireEvent.change(screen.getByPlaceholderText(/Search medicine name, strength or brand\.\.\./i), {
+      target: { value: 'Paracetamol' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Search Medicine/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Discounted Apollo Pharmacy')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('15% OFF on Medicines')).toBeInTheDocument();
+    expect(screen.getByText('Up to 15% OFF on Medicines')).toBeInTheDocument();
+    expect(screen.getByText('₹85.00')).toBeInTheDocument();
+    const mrpDel = screen.getByText('₹100.00');
+    expect(mrpDel.tagName).toBe('DEL');
+  });
 });

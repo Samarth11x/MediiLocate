@@ -7,10 +7,11 @@ class MedicineAdmin(admin.ModelAdmin):
         'generic_name',
         'brand_name',
         'strength',
+        'strength_level',
         'dosage_form',
         'pack_size',
         'created_at',
     )
-    list_filter = ('dosage_form',)
+    list_filter = ('dosage_form', 'strength_level')
     search_fields = ('generic_name', 'brand_name')
     ordering = ('generic_name', 'brand_name')

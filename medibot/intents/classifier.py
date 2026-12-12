@@ -23,6 +23,8 @@ from medibot.intents.patterns import (
     PHARMACY_SEARCH_PATTERN,
     GENERIC_MEDICINE_QUERY_PATTERN,
     MEDICINE_SEARCH_PREFIX_PATTERN,
+    SYMPTOM_KEYWORDS_PATTERN,
+    SYMPTOM_PREFIX_PATTERN,
 )
 
 
@@ -113,7 +115,7 @@ def classify_intent(message: str) -> IntentResult:
             reason="Matched pharmacy search pattern",
         )
 
-    # 5. Medicine Search
+    # 5. Medicine & Symptom Search
     # Check for generic "find a medicine" (no specific name provided)
     if GENERIC_MEDICINE_QUERY_PATTERN.match(normalized):
         return IntentResult(
@@ -123,12 +125,48 @@ def classify_intent(message: str) -> IntentResult:
             reason="Generic medicine search request without entity",
         )
 
+    # Check if query expresses symptoms, diagnosis, disease, or cause
+    has_symptom_kw = bool(SYMPTOM_KEYWORDS_PATTERN.search(normalized))
+    symptom_prefix_match = SYMPTOM_PREFIX_PATTERN.match(normalized)
+
+    if symptom_prefix_match:
+        cond_entity = symptom_prefix_match.group(1).strip()
+        if cond_entity and not re.search(
+            r"\b(?:paracetamol|dolo|crocin|amoxicillin|ibuprofen|cetirizine|augmentin|brufen|cetzine|calpol|aspirin|pharmacies|pharmacy|chemist|chemists)\b",
+            cond_entity,
+            re.IGNORECASE,
+        ):
+            # Preserve any explicit dosage form prefix (e.g. "syrup for cough" -> "cough syrup")
+            form_prefix = re.match(
+                r"^(tablet|tablets|syrup|syrups|cream|creams|ointment|gel|drops|inhaler|spray)s?\s+for\b",
+                normalized,
+                re.IGNORECASE,
+            )
+            extracted = f"{cond_entity} {form_prefix.group(1).lower()}" if form_prefix else cond_entity
+            return IntentResult(
+                intent=IntentType.SYMPTOM_SEARCH,
+                confidence=0.94,
+                extracted_entity=extracted,
+                reason="Matched diagnosis/disease/cause query prefix",
+            )
+
     # Check for prefix match e.g. "find paracetamol 500mg" or "search for amoxicillin"
     prefix_match = MEDICINE_SEARCH_PREFIX_PATTERN.match(normalized)
     if prefix_match:
         entity = prefix_match.group(1).strip()
         # Ensure the extracted entity isn't just "pharmacies" or "pharmacy"
         if not re.search(r"^(?:pharmacies|pharmacy|chemist|chemists)$", entity, re.IGNORECASE):
+            if SYMPTOM_KEYWORDS_PATTERN.search(entity) and not re.search(
+                r"\b(?:paracetamol|dolo|crocin|amoxicillin|ibuprofen|cetirizine|augmentin|brufen|cetzine|calpol|aspirin|mg|mcg)\b",
+                entity,
+                re.IGNORECASE,
+            ):
+                return IntentResult(
+                    intent=IntentType.SYMPTOM_SEARCH,
+                    confidence=0.92,
+                    extracted_entity=entity,
+                    reason="Matched symptom search command with condition",
+                )
             return IntentResult(
                 intent=IntentType.MEDICINE_SEARCH,
                 confidence=0.95,
@@ -136,17 +174,36 @@ def classify_intent(message: str) -> IntentResult:
                 reason="Matched medicine search command with entity",
             )
 
-    # If it mentions standard medicine forms/units or common names directly
+    # Direct medicine terms take precedence if explicit compound/dosage mentioned
     common_med_terms = re.compile(
-        r"\b(?:tablet|tablets|capsule|capsules|syrup|injection|mg|mcg|paracetamol|dolo|crocin|amoxicillin|ibuprofen|cetirizine|augmentin|brufen|cetzine|calpol|aspirin)\b",
+        r"\b(?:tablet|tablets|capsule|capsules|syrup|cream|ointment|gel|drops|inhaler|injection|powder|spray|mg|mcg|paracetamol|dolo|crocin|amoxicillin|ibuprofen|cetirizine|augmentin|brufen|cetzine|calpol|aspirin)\b",
         re.IGNORECASE,
     )
     if common_med_terms.search(normalized):
+        if has_symptom_kw and not re.search(
+            r"\b(?:paracetamol|dolo|crocin|amoxicillin|ibuprofen|cetirizine|augmentin|brufen|cetzine|calpol|aspirin|\d+\s*(?:mg|mcg|ml|%))\b",
+            normalized,
+            re.IGNORECASE,
+        ):
+            return IntentResult(
+                intent=IntentType.SYMPTOM_SEARCH,
+                confidence=0.90,
+                extracted_entity=normalized,
+                reason="Identified symptom and formulation keywords in query",
+            )
         return IntentResult(
             intent=IntentType.MEDICINE_SEARCH,
             confidence=0.85,
             extracted_entity=normalized,
             reason="Identified medicine-identifying keywords in query",
+        )
+
+    if has_symptom_kw:
+        return IntentResult(
+            intent=IntentType.SYMPTOM_SEARCH,
+            confidence=0.90,
+            extracted_entity=normalized,
+            reason="Identified symptom, disease, or diagnosis keyword in query",
         )
 
     # 6. Greeting

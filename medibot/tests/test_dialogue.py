@@ -234,3 +234,74 @@ class TestDialogueManager:
 
         # 3. Demo disclaimer check
         assert "Demonstration Notice: Displayed pharmacies and inventory records are simulated demo data." in text
+
+    def test_symptom_search_multi_form_recommendations_and_clarifying_questions(self):
+        """Verify symptom_tags match across dosage forms with structured fields and safety prompts."""
+        from medibot.tools.medicine_search import MedicineSearchTool
+
+        catalogue = [
+            {
+                "id": "m-1",
+                "generic_name": "Paracetamol",
+                "brand_name": "Crocin",
+                "strength": "500mg",
+                "strength_level": "Medium",
+                "dosage_form": "Tablet",
+                "dosage_instructions": "1 tablet every 6-8 hours",
+                "usage_instructions": "Take after food",
+                "side_effects_precautions": "Avoid alcohol",
+                "symptom_tags": ["fever", "cold", "body pain"],
+                "search_aliases": ["pcm"],
+            },
+            {
+                "id": "m-2",
+                "generic_name": "Paracetamol",
+                "brand_name": "Calpol",
+                "strength": "250mg/5ml",
+                "strength_level": "Low",
+                "dosage_form": "Syrup",
+                "dosage_instructions": "5 ml based on child weight",
+                "usage_instructions": "Shake well before use",
+                "side_effects_precautions": "Use measuring cup",
+                "symptom_tags": ["fever", "cold"],
+                "search_aliases": ["calpol"],
+            },
+        ]
+        dm = DialogueManager(medicine_tool=MedicineSearchTool(catalogue_provider=catalogue))
+        resp = dm.process_message("Cold")
+
+        assert resp.intent == IntentType.SYMPTOM_SEARCH
+        assert resp.status == "success"
+        assert resp.safety_category == "recommendation_disclaimer"
+        assert len(resp.results) == 2
+        assert {r["dosage_form"] for r in resp.results} == {"Tablet", "Syrup"}
+        assert resp.results[0]["medicine_name"]
+        assert resp.results[0]["dosage_info"]
+        assert resp.results[0]["usage_instructions"]
+        assert resp.results[0]["side_effects_precautions"]
+        assert len(resp.results[0]["alternatives"]) == 1
+        assert "age group" in resp.message.lower()
+        assert "allergies" in resp.message.lower()
+        assert "pregnant" in resp.message.lower()
+
+    def test_pharmacy_response_formats_discount_and_mrp_when_present(self):
+        """Verify discounted pharmacies include discount percentage badge text and original MRP."""
+        from medibot.dialogue.responses import format_pharmacy_search_response
+
+        results = [
+            {
+                "pharmacy": {"name": "Pragati Pharma", "area": "Tilakwadi", "city": "Belagavi", "discount_percentage": 15.0, "is_demo": True},
+                "quantity": 20,
+                "stock_status": "AVAILABLE",
+                "stock_status_label": "Available",
+                "price": 85.0,
+                "original_price": 100.0,
+                "discounted_price": 85.0,
+                "discount_percentage": 15.0,
+                "distance_km": None,
+                "is_demo": True,
+            }
+        ]
+        text = format_pharmacy_search_response(results, medicine_name="Paracetamol 500mg")
+        assert "Discount: 15% OFF on Medicines" in text
+        assert "Price: ₹85.00 (MRP ₹100.00 — 15% OFF)" in text

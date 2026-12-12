@@ -12,8 +12,25 @@ import { useAuth } from '../context/AuthContext';
 import { useRouter } from '../context/RouterContext';
 import { portalService } from '../services/portalService';
 
+const DOSAGE_FORMS = [
+  'Tablet',
+  'Capsule',
+  'Syrup',
+  'Suspension',
+  'Cream',
+  'Ointment',
+  'Gel',
+  'Drops',
+  'Inhaler',
+  'Injection',
+  'Powder',
+  'Spray',
+];
+
+const STRENGTH_LEVELS = ['Low', 'Medium', 'High'];
+
 export default function PharmacistDashboardPage() {
-  const { user, logout } = useAuth();
+  const { user, logout, verificationNotice } = useAuth();
   const { navigate } = useRouter();
 
   const [pharmacy, setPharmacy] = useState(null);
@@ -36,6 +53,7 @@ export default function PharmacistDashboardPage() {
     city: 'Bengaluru',
     pin_code: '560038',
     contact_number: '',
+    discount_percentage: '0',
   });
 
   // Single Add Form State
@@ -43,16 +61,26 @@ export default function PharmacistDashboardPage() {
   const [catalogMedicines, setCatalogMedicines] = useState([]);
   const [selectedMedicine, setSelectedMedicine] = useState(null);
   const [customMedName, setCustomMedName] = useState('');
+  const [customBrandName, setCustomBrandName] = useState('');
   const [customStrength, setCustomStrength] = useState('500mg');
   const [customDosage, setCustomDosage] = useState('Tablet');
+  const [customStrengthLevel, setCustomStrengthLevel] = useState('Medium');
+  const [customPackSize, setCustomPackSize] = useState('Strip of 10');
+  const [customDosageInstructions, setCustomDosageInstructions] = useState('');
+  const [customUsageInstructions, setCustomUsageInstructions] = useState('');
+  const [customSideEffects, setCustomSideEffects] = useState('');
+  const [customSymptomTags, setCustomSymptomTags] = useState('');
   const [addQuantity, setAddQuantity] = useState('');
   const [addPrice, setAddPrice] = useState('');
+  const [addDiscount, setAddDiscount] = useState('');
   const [singleModalError, setSingleModalError] = useState(null);
   const [isSubmittingSingle, setIsSubmittingSingle] = useState(false);
 
   // Bulk Import State
   const [bulkCsvText, setBulkCsvText] = useState('');
   const [parsedBulkItems, setParsedBulkItems] = useState([]);
+  const [selectedBulkFile, setSelectedBulkFile] = useState(null);
+  const [bulkImportSummary, setBulkImportSummary] = useState(null);
   const [bulkError, setBulkError] = useState(null);
   const [isSubmittingBulk, setIsSubmittingBulk] = useState(false);
   const fileInputRef = useRef(null);
@@ -60,6 +88,18 @@ export default function PharmacistDashboardPage() {
   // Edit Item State
   const [editQuantity, setEditQuantity] = useState('');
   const [editPrice, setEditPrice] = useState('');
+  const [editDiscount, setEditDiscount] = useState('');
+  const [editDosageForm, setEditDosageForm] = useState('Tablet');
+  const [editStrengthLevel, setEditStrengthLevel] = useState('Medium');
+  const [editDosageInstructions, setEditDosageInstructions] = useState('');
+  const [editUsageInstructions, setEditUsageInstructions] = useState('');
+  const [editSideEffects, setEditSideEffects] = useState('');
+  const [editSymptomTags, setEditSymptomTags] = useState('');
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
 
   // Load pharmacy data and inventory
   const loadDashboardData = useCallback(async () => {
@@ -76,6 +116,9 @@ export default function PharmacistDashboardPage() {
           city: pharmData.city || 'Bengaluru',
           pin_code: pharmData.pin_code || '560038',
           contact_number: pharmData.contact_number || '',
+          discount_percentage: pharmData.discount_percentage !== undefined && pharmData.discount_percentage !== null
+            ? String(pharmData.discount_percentage)
+            : '0',
         });
       } else {
         setPharmacy(null);
@@ -116,8 +159,16 @@ export default function PharmacistDashboardPage() {
       alert('Pharmacy name is required.');
       return;
     }
+    const rawDiscount = pharmacyFormData.discount_percentage === '' ? 0 : Number(pharmacyFormData.discount_percentage);
+    if (Number.isNaN(rawDiscount) || rawDiscount < 0 || rawDiscount > 90) {
+      alert('Store discount percentage must be between 0% and 90%.');
+      return;
+    }
     try {
-      await portalService.createPharmacistPharmacy(pharmacyFormData);
+      await portalService.createPharmacistPharmacy({
+        ...pharmacyFormData,
+        discount_percentage: rawDiscount,
+      });
       setShowPharmacyModal(false);
       await loadDashboardData();
     } catch (err) {
@@ -142,6 +193,11 @@ export default function PharmacistDashboardPage() {
       return;
     }
 
+    if (addDiscount !== '' && (isNaN(Number(addDiscount)) || Number(addDiscount) < 0 || Number(addDiscount) > 90)) {
+      setSingleModalError('Medicine discount override must be between 0% and 90%.');
+      return;
+    }
+
     setIsSubmittingSingle(true);
     try {
       if (medId) {
@@ -149,17 +205,28 @@ export default function PharmacistDashboardPage() {
           medicine_id: medId,
           quantity: parseInt(addQuantity, 10),
           price: addPrice ? parseFloat(addPrice) : null,
+          discount_percentage: addDiscount !== '' ? parseFloat(addDiscount) : null,
         });
       } else {
         // Use bulk import endpoint to create new custom medicine on-the-fly
         await portalService.bulkImportPharmacistInventory([
           {
             generic_name: customMedName.trim(),
+            brand_name: customBrandName.trim(),
             strength: customStrength.trim() || '500mg',
+            strength_level: customStrengthLevel || 'Medium',
             dosage_form: customDosage || 'Tablet',
-            pack_size: 'Standard Unit',
+            pack_size: customPackSize.trim() || 'Strip of 10',
             quantity: parseInt(addQuantity, 10),
             price: addPrice ? parseFloat(addPrice) : null,
+            discount_percentage: addDiscount !== '' ? parseFloat(addDiscount) : null,
+            dosage_instructions: customDosageInstructions.trim(),
+            usage_instructions: customUsageInstructions.trim(),
+            side_effects_precautions: customSideEffects.trim(),
+            symptom_tags: customSymptomTags
+              .split(',')
+              .map((t) => t.trim())
+              .filter(Boolean),
           },
         ]);
       }
@@ -167,8 +234,18 @@ export default function PharmacistDashboardPage() {
       setShowAddSingleModal(false);
       setSelectedMedicine(null);
       setCustomMedName('');
+      setCustomBrandName('');
+      setCustomStrength('500mg');
+      setCustomDosage('Tablet');
+      setCustomStrengthLevel('Medium');
+      setCustomPackSize('Strip of 10');
+      setCustomDosageInstructions('');
+      setCustomUsageInstructions('');
+      setCustomSideEffects('');
+      setCustomSymptomTags('');
       setAddQuantity('');
       setAddPrice('');
+      setAddDiscount('');
       await loadDashboardData();
     } catch (err) {
       setSingleModalError(err.message || 'Failed to add stock item.');
@@ -202,10 +279,19 @@ export default function PharmacistDashboardPage() {
     return items;
   };
 
-  // Handle CSV file selection
+  // Handle CSV or Excel (.xlsx) file selection
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    setSelectedBulkFile(file);
+    setBulkError(null);
+
+    if (file.name.toLowerCase().endsWith('.xlsx')) {
+      setBulkCsvText('');
+      setParsedBulkItems([]);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -220,6 +306,7 @@ export default function PharmacistDashboardPage() {
   };
 
   const handleBulkTextChange = (text) => {
+    setSelectedBulkFile(null);
     setBulkCsvText(text);
     const parsed = parseCsvLines(text);
     setParsedBulkItems(parsed);
@@ -231,44 +318,50 @@ export default function PharmacistDashboardPage() {
     setBulkError(null);
 
     const itemsToImport = parsedBulkItems.length > 0 ? parsedBulkItems : parseCsvLines(bulkCsvText);
-    if (itemsToImport.length === 0) {
-      setBulkError('No valid medicine rows detected. Please check your CSV format or paste data.');
+    if (!selectedBulkFile && itemsToImport.length === 0) {
+      setBulkError('Please select a .csv/.xlsx file or paste valid CSV medicine rows.');
       return;
     }
 
     setIsSubmittingBulk(true);
     try {
-      await portalService.bulkImportPharmacistInventory(itemsToImport);
+      const result = selectedBulkFile
+        ? await portalService.bulkImportPharmacistFile(selectedBulkFile)
+        : await portalService.bulkImportPharmacistInventory(itemsToImport);
+
+      setBulkImportSummary(result);
       setShowBulkModal(false);
       setBulkCsvText('');
       setParsedBulkItems([]);
+      setSelectedBulkFile(null);
       await loadDashboardData();
     } catch (err) {
-      setBulkError(err.message || 'Bulk import failed. Please verify the rows.');
+      setBulkError(err.message || 'Bulk import failed. Please verify the file or rows.');
     } finally {
       setIsSubmittingBulk(false);
     }
   };
 
-  // Download Sample CSV template
-  const handleDownloadSampleCsv = () => {
-    const sampleContent =
-      'Generic Name,Brand Name,Strength,Dosage Form,Pack Size,Quantity,Price\n' +
-      'Paracetamol,Crocin,500mg,Tablet,Strip of 10,120,25.00\n' +
-      'Paracetamol,Dolo,650mg,Tablet,Strip of 15,80,32.50\n' +
-      'Amoxicillin,Novamox,500mg,Capsule,Strip of 10,45,68.00\n' +
-      'Cetirizine,Cetzine,10mg,Tablet,Strip of 10,150,18.00\n' +
-      'Azithromycin,Azithral,500mg,Tablet,Strip of 5,30,115.00\n' +
-      'Pantoprazole,Pan 40,40mg,Tablet,Strip of 15,90,75.00\n';
+  // Download Sample Template (CSV or Excel .xlsx) from backend endpoint with safe fallback
+  const handleDownloadSampleCsv = async (format = 'csv') => {
+    try {
+      await portalService.downloadInventoryTemplate(format);
+    } catch {
+      const sampleContent =
+        'generic_name,brand_name,dosage_form,strength,strength_level,pack_size,quantity,price,dosage_instructions,usage_instructions,side_effects_precautions,symptom_tags\n' +
+        'Paracetamol,Crocin,Tablet,500mg,Medium,Strip of 10,120,25.00,"1 tablet every 6 to 8 hours for adults","Swallow whole with water after food","Avoid alcohol; consult doctor if liver disease is present","fever, headache, body pain"\n' +
+        'Dextromethorphan,Benadryl DR,Syrup,10mg/5ml,Medium,Bottle of 100ml,45,115.00,"10 ml every 6 to 8 hours for dry cough","Shake well before use; measure with dosing cup","May cause mild drowsiness; avoid driving","cough, cold, throat irritation"\n' +
+        'Clotrimazole,Candid,Cream,1% w/w,Low,Tube of 30g,30,95.00,"Apply twice daily for 2 to 4 weeks","Clean and dry area, apply thin layer","For external use only; avoid eyes","skin rash, fungal infection, itching"\n';
 
-    const blob = new Blob([sampleContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', 'medilocate_stock_template.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      const blob = new Blob([sampleContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'medilocate_inventory_template.csv');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
   };
 
   // Export current inventory to CSV
@@ -299,10 +392,25 @@ export default function PharmacistDashboardPage() {
     e.preventDefault();
     if (!editingItem) return;
 
+    if (editDiscount !== '' && (isNaN(Number(editDiscount)) || Number(editDiscount) < 0 || Number(editDiscount) > 90)) {
+      alert('Discount override must be between 0% and 90%.');
+      return;
+    }
+
     try {
       await portalService.updatePharmacistInventory(editingItem.id, {
         quantity: editQuantity !== '' ? parseInt(editQuantity, 10) : null,
         price: editPrice !== '' ? parseFloat(editPrice) : null,
+        discount_percentage: editDiscount !== '' ? parseFloat(editDiscount) : null,
+        dosage_form: editDosageForm,
+        strength_level: editStrengthLevel,
+        dosage_instructions: editDosageInstructions.trim(),
+        usage_instructions: editUsageInstructions.trim(),
+        side_effects_precautions: editSideEffects.trim(),
+        symptom_tags: editSymptomTags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
       });
       setEditingItem(null);
       await loadDashboardData();
@@ -443,6 +551,19 @@ export default function PharmacistDashboardPage() {
                   APPLICATION REJECTED
                 </span>
               )}
+              {pharmacy && Number(pharmacy.discount_percentage || 0) > 0 && (
+                <span style={{
+                  backgroundColor: '#ECFDF5',
+                  color: '#047857',
+                  border: '1px solid #6EE7B7',
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                  fontSize: '0.78rem',
+                  fontWeight: 700
+                }}>
+                  {Number(pharmacy.discount_percentage)}% OFF Store Discount
+                </span>
+              )}
             </div>
             <p style={{ margin: '4px 0 0 0', color: '#64748B', fontSize: '0.88rem' }}>
               {pharmacy ? (
@@ -495,7 +616,7 @@ export default function PharmacistDashboardPage() {
             Refresh
           </button>
           <button
-            onClick={logout}
+            onClick={handleLogout}
             style={{
               padding: '9px 14px',
               backgroundColor: '#F8FAFC',
@@ -511,6 +632,21 @@ export default function PharmacistDashboardPage() {
           </button>
         </div>
       </div>
+
+      {/* Transient Login Verification Notice (e.g., if no pharmacy registered yet) */}
+      {!pharmacy && verificationNotice && (
+        <div role="status" style={{
+          backgroundColor: '#FFFBEB',
+          border: '1px solid #FDE68A',
+          borderRadius: '12px',
+          padding: '14px 18px',
+          marginBottom: '20px',
+          color: '#92400E',
+          fontSize: '0.9rem',
+        }}>
+          {verificationNotice}
+        </div>
+      )}
 
       {/* Pending Verification Notice */}
       {pharmacy && isPending && (
@@ -705,14 +841,35 @@ export default function PharmacistDashboardPage() {
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
             <button
+              type="button"
+              onClick={() => handleDownloadSampleCsv('csv')}
+              style={{
+                padding: '9px 14px',
+                backgroundColor: '#FFFFFF',
+                color: 'var(--color-teal-700, #0F766E)',
+                border: '1px solid #99F6E4',
+                borderRadius: '8px',
+                fontWeight: 600,
+                fontSize: '0.86rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              Download Sample Template
+            </button>
+
+            <button
               disabled={!isVerified}
-              title={!isVerified ? 'Requires a verified pharmacy establishment' : 'Import stock from CSV'}
+              title={!isVerified ? 'Requires a verified pharmacy establishment' : 'Import stock from CSV or Excel (.xlsx)'}
               onClick={() => {
                 if (!isVerified) return;
                 setShowBulkModal(true);
                 setBulkError(null);
                 setBulkCsvText('');
                 setParsedBulkItems([]);
+                setSelectedBulkFile(null);
               }}
               style={{
                 padding: '9px 16px',
@@ -772,6 +929,15 @@ export default function PharmacistDashboardPage() {
                 setSingleModalError(null);
                 setSelectedMedicine(null);
                 setCustomMedName('');
+                setCustomBrandName('');
+                setCustomStrength('500mg');
+                setCustomDosage('Tablet');
+                setCustomStrengthLevel('Medium');
+                setCustomPackSize('Strip of 10');
+                setCustomDosageInstructions('');
+                setCustomUsageInstructions('');
+                setCustomSideEffects('');
+                setCustomSymptomTags('');
                 setAddQuantity('');
                 setAddPrice('');
               }}
@@ -798,6 +964,41 @@ export default function PharmacistDashboardPage() {
             </button>
           </div>
         </div>
+
+        {bulkImportSummary && (
+          <div role="status" style={{
+            padding: '12px 24px',
+            backgroundColor: (bulkImportSummary.errors?.length || 0) > 0 ? '#FFFBEB' : '#ECFDF5',
+            borderBottom: '1px solid #E2E8F0',
+            fontSize: '0.86rem',
+            color: '#1E293B',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}>
+            <div>
+              <strong>{bulkImportSummary.message}</strong>
+              {bulkImportSummary.errors && bulkImportSummary.errors.length > 0 && (
+                <ul style={{ margin: '6px 0 0 18px', padding: 0, color: '#991B1B' }}>
+                  {bulkImportSummary.errors.slice(0, 5).map((errObj, idx) => (
+                    <li key={idx}>
+                      Row {errObj.row}{errObj.generic_name ? ` (${errObj.generic_name})` : ''}: {errObj.error}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setBulkImportSummary(null)}
+              style={{ background: 'none', border: 'none', color: '#64748B', cursor: 'pointer', fontWeight: 600 }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {/* Search & Filter Bar */}
         <div style={{ padding: '12px 24px', backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -884,11 +1085,12 @@ export default function PharmacistDashboardPage() {
                   <th style={{ padding: '10px 14px', width: '40px', fontWeight: 600 }}>#</th>
                   <th style={{ padding: '10px 16px', fontWeight: 600 }}>Medicine Name</th>
                   <th style={{ padding: '10px 16px', fontWeight: 600 }}>Brand</th>
-                  <th style={{ padding: '10px 16px', fontWeight: 600 }}>Strength</th>
+                  <th style={{ padding: '10px 16px', fontWeight: 600 }}>Strength & Level</th>
                   <th style={{ padding: '10px 16px', fontWeight: 600 }}>Form</th>
-                  <th style={{ padding: '10px 16px', fontWeight: 600 }}>Pack Size</th>
+                  <th style={{ padding: '10px 16px', fontWeight: 600 }}>Guidance & Symptoms</th>
                   <th style={{ padding: '10px 16px', fontWeight: 600 }}>Stock Qty</th>
-                  <th style={{ padding: '10px 16px', fontWeight: 600 }}>Unit Price (INR)</th>
+                  <th style={{ padding: '10px 16px', fontWeight: 600 }}>MRP / Net Price (INR)</th>
+                  <th style={{ padding: '10px 16px', fontWeight: 600 }}>Discount</th>
                   <th style={{ padding: '10px 16px', fontWeight: 600 }}>Status</th>
                   <th style={{ padding: '10px 16px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -899,6 +1101,7 @@ export default function PharmacistDashboardPage() {
                   const isAvailable = item.availability_status === 'AVAILABLE';
                   const isLowStock = item.availability_status === 'LOW_STOCK';
                   const isOutOfStock = item.availability_status === 'OUT_OF_STOCK';
+                  const tags = Array.isArray(med.symptom_tags) ? med.symptom_tags : [];
 
                   return (
                     <tr
@@ -912,19 +1115,70 @@ export default function PharmacistDashboardPage() {
                         {index + 1}
                       </td>
                       <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--color-navy-900, #0B1926)' }}>
-                        {med.generic_name}
+                        <div>{med.generic_name}</div>
+                        <div style={{ fontSize: '0.75rem', fontWeight: 400, color: '#64748B' }}>
+                          {med.pack_size || 'Strip of 10'}
+                        </div>
                       </td>
                       <td style={{ padding: '12px 16px', color: '#334155' }}>
                         {med.brand_name || 'Generic'}
                       </td>
                       <td style={{ padding: '12px 16px', fontWeight: 600, color: 'var(--color-teal-700, #0F766E)' }}>
-                        {med.strength}
+                        <div>{med.strength}</div>
+                        <span style={{
+                          display: 'inline-block',
+                          marginTop: '3px',
+                          padding: '1px 6px',
+                          borderRadius: '4px',
+                          fontSize: '0.7rem',
+                          fontWeight: 600,
+                          backgroundColor: '#F1F5F9',
+                          color: '#334155',
+                        }}>
+                          {med.strength_level || 'Medium'}
+                        </span>
                       </td>
-                      <td style={{ padding: '12px 16px', color: '#64748B' }}>
+                      <td style={{ padding: '12px 16px', color: '#334155', fontWeight: 500 }}>
                         {med.dosage_form}
                       </td>
-                      <td style={{ padding: '12px 16px', color: '#64748B' }}>
-                        {med.pack_size || 'Strip of 10'}
+                      <td style={{ padding: '12px 16px', color: '#475569', maxWidth: '240px', fontSize: '0.78rem' }}>
+                        {med.dosage_instructions && (
+                          <div title={med.dosage_instructions} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <strong>Dose:</strong> {med.dosage_instructions}
+                          </div>
+                        )}
+                        {med.usage_instructions && (
+                          <div title={med.usage_instructions} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <strong>Use:</strong> {med.usage_instructions}
+                          </div>
+                        )}
+                        {med.side_effects_precautions && (
+                          <div title={med.side_effects_precautions} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#9A3412' }}>
+                            <strong>Warn:</strong> {med.side_effects_precautions}
+                          </div>
+                        )}
+                        {tags.length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
+                            {tags.slice(0, 3).map((tag) => (
+                              <span
+                                key={tag}
+                                style={{
+                                  padding: '1px 6px',
+                                  borderRadius: '999px',
+                                  backgroundColor: '#EFF6FF',
+                                  color: '#1D4ED8',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {!med.dosage_instructions && !med.usage_instructions && !med.side_effects_precautions && tags.length === 0 && (
+                          <span style={{ color: '#94A3B8' }}>—</span>
+                        )}
                       </td>
                       <td style={{ padding: '12px 16px' }}>
                         <span style={{
@@ -936,7 +1190,44 @@ export default function PharmacistDashboardPage() {
                         </span>
                       </td>
                       <td style={{ padding: '12px 16px', fontWeight: 600, color: '#1E293B' }}>
-                        {item.price ? `₹${Number(item.price).toFixed(2)}` : '₹0.00'}
+                        {(() => {
+                          const effDiscount = Number(item.discount_percentage || 0);
+                          const origPrice = item.original_price ?? item.price;
+                          const discPrice = item.discounted_price ?? item.price;
+                          if (effDiscount > 0 && origPrice && Number(origPrice) > 0) {
+                            return (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                <span style={{ color: '#047857', fontWeight: 700 }}>
+                                  ₹{Number(discPrice).toFixed(2)}
+                                </span>
+                                <span style={{ fontSize: '0.74rem', color: '#94A3B8', textDecoration: 'line-through' }}>
+                                  MRP ₹{Number(origPrice).toFixed(2)}
+                                </span>
+                              </div>
+                            );
+                          }
+                          return item.price ? `₹${Number(item.price).toFixed(2)}` : '₹0.00';
+                        })()}
+                      </td>
+                      <td style={{ padding: '12px 16px' }}>
+                        {Number(item.discount_percentage || 0) > 0 ? (
+                          <span style={{
+                            display: 'inline-block',
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            fontSize: '0.74rem',
+                            fontWeight: 700,
+                            backgroundColor: '#ECFDF5',
+                            color: '#047857',
+                            border: '1px solid #6EE7B7',
+                            whiteSpace: 'nowrap',
+                          }}>
+                            {Number(item.discount_percentage)}% OFF
+                            {item.discount_override !== null && item.discount_override !== undefined ? ' (Item)' : ' (Store)'}
+                          </span>
+                        ) : (
+                          <span style={{ color: '#94A3B8', fontSize: '0.8rem' }}>0%</span>
+                        )}
                       </td>
                       <td style={{ padding: '12px 16px' }}>
                         <span style={{
@@ -957,6 +1248,17 @@ export default function PharmacistDashboardPage() {
                             setEditingItem(item);
                             setEditQuantity(item.quantity !== null ? item.quantity : '');
                             setEditPrice(item.price !== null ? item.price : '');
+                            setEditDiscount(
+                              item.discount_override !== null && item.discount_override !== undefined
+                                ? String(item.discount_override)
+                                : ''
+                            );
+                            setEditDosageForm(med.dosage_form || 'Tablet');
+                            setEditStrengthLevel(med.strength_level || 'Medium');
+                            setEditDosageInstructions(med.dosage_instructions || '');
+                            setEditUsageInstructions(med.usage_instructions || '');
+                            setEditSideEffects(med.side_effects_precautions || '');
+                            setEditSymptomTags(Array.isArray(med.symptom_tags) ? med.symptom_tags.join(', ') : '');
                           }}
                           style={{
                             padding: '4px 10px',
@@ -1124,6 +1426,23 @@ export default function PharmacistDashboardPage() {
                     style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
                   />
                 </div>
+                <div>
+                  <label htmlFor="pharm-discount-input" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                    Store Discount (%)
+                  </label>
+                  <input
+                    id="pharm-discount-input"
+                    aria-label="Store Discount (%)"
+                    type="number"
+                    min="0"
+                    max="90"
+                    step="0.5"
+                    placeholder="e.g. 15"
+                    value={pharmacyFormData.discount_percentage}
+                    onChange={(e) => setPharmacyFormData({ ...pharmacyFormData, discount_percentage: e.target.value })}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
+                  />
+                </div>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
@@ -1214,29 +1533,48 @@ export default function PharmacistDashboardPage() {
             }}>
               <div>
                 <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--color-navy-800, #123047)' }}>
-                  Excel / CSV Template Format:
+                  Excel (.xlsx) / CSV Template Format:
                 </span>
-                <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: '#64748B' }}>
-                  Columns: Generic Name, Brand, Strength, Dosage, Pack Size, Quantity, Price
+                <p style={{ margin: '2px 0 0 0', fontSize: '0.78rem', color: '#64748B' }}>
+                  Includes Tablet, Syrup, and Cream examples with dosage, usage, precautions, and symptom tags.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleDownloadSampleCsv}
-                style={{
-                  padding: '9px 14px',
-                  minHeight: '44px',
-                  backgroundColor: '#FFFFFF',
-                  color: 'var(--color-teal-700, #0F766E)',
-                  border: '1px solid #99F6E4',
-                  borderRadius: '6px',
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
-                  cursor: 'pointer'
-                }}
-              >
-                Download Sample Template
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadSampleCsv('csv')}
+                  style={{
+                    padding: '9px 12px',
+                    minHeight: '40px',
+                    backgroundColor: '#FFFFFF',
+                    color: 'var(--color-teal-700, #0F766E)',
+                    border: '1px solid #99F6E4',
+                    borderRadius: '6px',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Download CSV Template
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadSampleCsv('xlsx')}
+                  style={{
+                    padding: '9px 12px',
+                    minHeight: '40px',
+                    backgroundColor: '#F0FDFA',
+                    color: 'var(--color-teal-700, #0F766E)',
+                    border: '1px solid #5EEAD4',
+                    borderRadius: '6px',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  Download Excel (.xlsx)
+                </button>
+              </div>
             </div>
 
             {/* File Selector */}
@@ -1244,7 +1582,7 @@ export default function PharmacistDashboardPage() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".csv, .txt, text/csv, application/vnd.ms-excel"
+                accept=".csv, .xlsx, .txt, text/csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
                 onChange={handleFileUpload}
                 style={{ display: 'none' }}
               />
@@ -1264,10 +1602,10 @@ export default function PharmacistDashboardPage() {
                 }}
               >
                 <div style={{ fontWeight: 600, fontSize: '0.95rem', marginBottom: '4px' }}>
-                  Click to select CSV / Excel file
+                  {selectedBulkFile ? `Selected: ${selectedBulkFile.name}` : 'Click to select CSV or Excel (.xlsx) file'}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: '#64748B' }}>
-                  or paste the raw CSV rows in the text box below
+                  Supports .xlsx and .csv spreadsheets, or paste CSV rows below
                 </div>
               </button>
             </div>
@@ -1351,7 +1689,7 @@ export default function PharmacistDashboardPage() {
                   cursor: isSubmittingBulk ? 'not-allowed' : 'pointer'
                 }}
               >
-                {isSubmittingBulk ? 'Importing Rows...' : `Import ${parsedBulkItems.length || ''} Stock Records`}
+                {isSubmittingBulk ? 'Importing Rows...' : selectedBulkFile ? `Upload & Import ${selectedBulkFile.name}` : `Import ${parsedBulkItems.length || ''} Stock Records`}
               </button>
             </div>
           </div>
@@ -1468,7 +1806,7 @@ export default function PharmacistDashboardPage() {
                 </div>
               ) : (
                 <div style={{
-                  padding: '12px',
+                  padding: '14px',
                   backgroundColor: '#F8FAFC',
                   borderRadius: '8px',
                   border: '1px solid #E2E8F0',
@@ -1477,20 +1815,92 @@ export default function PharmacistDashboardPage() {
                   <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-navy-800, #123047)' }}>
                     Or Add Custom / New Medicine:
                   </span>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px', marginTop: '6px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '8px', marginTop: '8px' }}>
                     <input
                       type="text"
-                      placeholder="Medicine Name (e.g. Cefixime)"
+                      aria-label="Custom Generic Name"
+                      placeholder="Generic Name * (e.g. Cefixime)"
                       value={customMedName}
                       onChange={(e) => setCustomMedName(e.target.value)}
-                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px' }}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px' }}
                     />
                     <input
                       type="text"
+                      aria-label="Custom Brand Name"
+                      placeholder="Brand Name (e.g. Taxim-O)"
+                      value={customBrandName}
+                      onChange={(e) => setCustomBrandName(e.target.value)}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px' }}
+                    />
+                    <select
+                      aria-label="Dosage Form"
+                      value={customDosage}
+                      onChange={(e) => setCustomDosage(e.target.value)}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px', backgroundColor: '#FFFFFF' }}
+                    >
+                      {DOSAGE_FORMS.map((form) => (
+                        <option key={form} value={form}>{form}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      aria-label="Custom Strength"
                       placeholder="Strength (e.g. 200mg)"
                       value={customStrength}
                       onChange={(e) => setCustomStrength(e.target.value)}
-                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px' }}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px' }}
+                    />
+                    <select
+                      aria-label="Strength Level"
+                      value={customStrengthLevel}
+                      onChange={(e) => setCustomStrengthLevel(e.target.value)}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px', backgroundColor: '#FFFFFF' }}
+                    >
+                      {STRENGTH_LEVELS.map((lvl) => (
+                        <option key={lvl} value={lvl}>Strength: {lvl}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      aria-label="Custom Pack Size"
+                      placeholder="Pack Size (e.g. Strip of 10)"
+                      value={customPackSize}
+                      onChange={(e) => setCustomPackSize(e.target.value)}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px' }}
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px', marginTop: '8px' }}>
+                    <input
+                      type="text"
+                      aria-label="Dosage Instructions"
+                      placeholder="Dosage Instructions (e.g. 1 tablet twice daily)"
+                      value={customDosageInstructions}
+                      onChange={(e) => setCustomDosageInstructions(e.target.value)}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '14px' }}
+                    />
+                    <input
+                      type="text"
+                      aria-label="Usage Instructions"
+                      placeholder="Usage Instructions (e.g. Take after food / Shake well)"
+                      value={customUsageInstructions}
+                      onChange={(e) => setCustomUsageInstructions(e.target.value)}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '14px' }}
+                    />
+                    <input
+                      type="text"
+                      aria-label="Side Effects and Precautions"
+                      placeholder="Side Effects & Precautions"
+                      value={customSideEffects}
+                      onChange={(e) => setCustomSideEffects(e.target.value)}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '14px' }}
+                    />
+                    <input
+                      type="text"
+                      aria-label="Symptom Tags"
+                      placeholder="Symptom Tags (comma-separated, e.g. fever, cold, cough)"
+                      value={customSymptomTags}
+                      onChange={(e) => setCustomSymptomTags(e.target.value)}
+                      style={{ padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '14px' }}
                     />
                   </div>
                 </div>
@@ -1522,6 +1932,23 @@ export default function PharmacistDashboardPage() {
                     placeholder="e.g. 45.00"
                     value={addPrice}
                     onChange={(e) => setAddPrice(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="single-discount-input" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                    Discount Override (%)
+                  </label>
+                  <input
+                    id="single-discount-input"
+                    aria-label="Discount Override (%)"
+                    type="number"
+                    min="0"
+                    max="90"
+                    step="0.5"
+                    placeholder={`Store default (${Number(pharmacy?.discount_percentage || 0)}%)`}
+                    value={addDiscount}
+                    onChange={(e) => setAddDiscount(e.target.value)}
                     style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
                   />
                 </div>
@@ -1591,30 +2018,130 @@ export default function PharmacistDashboardPage() {
             </div>
 
             <form onSubmit={handleUpdateStock}>
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
-                  Available Stock Quantity
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                    Available Stock Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editQuantity}
+                    onChange={(e) => setEditQuantity(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                    Unit Selling Price (INR)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editPrice}
+                    onChange={(e) => setEditPrice(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="edit-discount-input" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                    Discount Override (%)
+                  </label>
+                  <input
+                    id="edit-discount-input"
+                    aria-label="Edit Discount Override (%)"
+                    type="number"
+                    min="0"
+                    max="90"
+                    step="0.5"
+                    placeholder={`Store default (${Number(pharmacy?.discount_percentage || 0)}%)`}
+                    value={editDiscount}
+                    onChange={(e) => setEditDiscount(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                    Dosage Form
+                  </label>
+                  <select
+                    aria-label="Edit Dosage Form"
+                    value={editDosageForm}
+                    onChange={(e) => setEditDosageForm(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px', backgroundColor: '#FFFFFF', boxSizing: 'border-box' }}
+                  >
+                    {DOSAGE_FORMS.map((form) => (
+                      <option key={form} value={form}>{form}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                    Strength Level
+                  </label>
+                  <select
+                    aria-label="Edit Strength Level"
+                    value={editStrengthLevel}
+                    onChange={(e) => setEditStrengthLevel(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '15px', backgroundColor: '#FFFFFF', boxSizing: 'border-box' }}
+                  >
+                    {STRENGTH_LEVELS.map((lvl) => (
+                      <option key={lvl} value={lvl}>{lvl}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                  Dosage Instructions
                 </label>
                 <input
-                  type="number"
-                  min="0"
-                  value={editQuantity}
-                  onChange={(e) => setEditQuantity(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
+                  type="text"
+                  value={editDosageInstructions}
+                  onChange={(e) => setEditDosageInstructions(e.target.value)}
+                  placeholder="Standard adult dosage guidance"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                  Usage Instructions
+                </label>
+                <input
+                  type="text"
+                  value={editUsageInstructions}
+                  onChange={(e) => setEditUsageInstructions(e.target.value)}
+                  placeholder="How to take or apply"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                  Side Effects & Precautions
+                </label>
+                <input
+                  type="text"
+                  value={editSideEffects}
+                  onChange={(e) => setEditSideEffects(e.target.value)}
+                  placeholder="Possible side effects and safety warnings"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
 
               <div style={{ marginBottom: '20px' }}>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
-                  Unit Selling Price (INR)
+                <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                  Symptom Tags (comma-separated)
                 </label>
                 <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={editPrice}
-                  onChange={(e) => setEditPrice(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
+                  type="text"
+                  value={editSymptomTags}
+                  onChange={(e) => setEditSymptomTags(e.target.value)}
+                  placeholder="e.g. fever, cold, skin rash"
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '14px', boxSizing: 'border-box' }}
                 />
               </div>
 

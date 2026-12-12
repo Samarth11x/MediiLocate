@@ -63,6 +63,7 @@ class RegisterView(APIView):
 class LoginView(APIView):
     """
     Authenticates existing users via username and password and starts a session.
+    Returns user role and pharmacy verification status/notice for pharmacist accounts.
     """
     permission_classes = [AllowAny]
 
@@ -70,21 +71,76 @@ class LoginView(APIView):
         serializer = LoginSerializer(data=request.data)
         if serializer.is_valid():
             user = serializer.validated_data['user']
+            user_data = CurrentUserSerializer(user).data
+            actual_role = user_data.get('role', 'USER')
+
+            expected_role_raw = request.data.get('expected_role') or request.data.get('login_role')
+            if expected_role_raw:
+                role_aliases = {
+                    'PATIENT': 'USER',
+                    'USER': 'USER',
+                    'PHARMACY': 'PHARMACIST',
+                    'PHARMACIST': 'PHARMACIST',
+                    'ADMIN': 'ADMIN',
+                }
+                expected_role = role_aliases.get(str(expected_role_raw).strip().upper())
+                if expected_role and expected_role != actual_role:
+                    role_labels = {
+                        'USER': 'Patient Login',
+                        'PHARMACIST': 'Pharmacy Login',
+                        'ADMIN': 'Admin Login',
+                    }
+                    return Response({
+                        'message': (
+                            f"This account is registered under {role_labels.get(actual_role, actual_role)}. "
+                            f"Please switch to the {role_labels.get(actual_role, actual_role)} tab."
+                        ),
+                        'authenticated': False,
+                    }, status=status.HTTP_403_FORBIDDEN)
+
             login(request, user)
+
+            pharmacy_status = None
+            rejection_reason = None
+            verification_notice = None
+            if actual_role == 'PHARMACIST':
+                pharmacy_info = user_data.get('pharmacy')
+                if pharmacy_info:
+                    pharmacy_status = pharmacy_info.get('verification_status')
+                    rejection_reason = pharmacy_info.get('rejection_reason')
+                    if pharmacy_status == 'PENDING':
+                        verification_notice = (
+                            f"Your pharmacy ({pharmacy_info.get('name')}) is awaiting administrator approval. "
+                            "You can view your profile and status on the dashboard, while inventory editing remains locked until verified."
+                        )
+                    elif pharmacy_status == 'REJECTED':
+                        reason_suffix = f" Reason: {rejection_reason}" if rejection_reason else ""
+                        verification_notice = (
+                            f"Your pharmacy verification application ({pharmacy_info.get('name')}) was rejected.{reason_suffix}"
+                        )
+                else:
+                    pharmacy_status = 'UNREGISTERED'
+                    verification_notice = (
+                        "No pharmacy establishment is registered for this account yet. "
+                        "Please submit your pharmacy details on the dashboard for administrator approval."
+                    )
 
             AuditLog.objects.create(
                 actor=user,
                 action='USER_LOGIN',
                 target_type='User',
                 target_id=str(user.id),
-                metadata={'username': user.username},
+                metadata={'username': user.username, 'role': actual_role, 'pharmacy_status': pharmacy_status},
                 ip_address=get_client_ip(request),
             )
 
             return Response({
                 'message': 'Login successful.',
                 'authenticated': True,
-                'user': CurrentUserSerializer(user).data,
+                'user': user_data,
+                'pharmacy_status': pharmacy_status,
+                'rejection_reason': rejection_reason,
+                'verification_notice': verification_notice,
             }, status=status.HTTP_200_OK)
 
         return Response({

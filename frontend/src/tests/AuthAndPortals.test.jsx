@@ -38,8 +38,15 @@ describe('MediLocate AI - Phase 8: Authentication & Role-Based Portals', () => {
     );
 
     expect(screen.getByRole('heading', { name: /Sign In to MediLocate/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Patient Login/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Pharmacy Login/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Admin Login/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/Username/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Password/i)).toBeInTheDocument();
+
+    // Switching to Pharmacy Login tab shows direct register link
+    fireEvent.click(screen.getByRole('tab', { name: /Pharmacy Login/i }));
+    expect(screen.getByRole('link', { name: /Register Pharmacy/i })).toHaveAttribute('href', '/pharmacist/register');
 
     // Quick fill buttons exist
     const patientQuickBtn = screen.getByRole('button', { name: /^Patient$/i });
@@ -181,8 +188,21 @@ describe('MediLocate AI - Phase 8: Authentication & Role-Based Portals', () => {
     expect(await screen.findByText(/ACTIVE ESTABLISHMENT/i)).toBeInTheDocument();
     expect(screen.getByText(/Demo GreenCross Meds/i)).toBeInTheDocument();
     expect(screen.getByText(/DL-KA-2026-99881/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Sample Template/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Import Excel \/ CSV/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add Medicine Stock/i })).toBeInTheDocument();
+
+    // Open Add Medicine modal and verify all 12 dosage forms and clinical fields
+    fireEvent.click(screen.getByRole('button', { name: /Add Medicine Stock/i }));
+    const dosageSelect = screen.getByLabelText(/^Dosage Form$/i);
+    expect(dosageSelect).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Cream' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Inhaler' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Strength Level$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Dosage Instructions$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Usage Instructions$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Side Effects and Precautions$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Symptom Tags$/i)).toBeInTheDocument();
   });
 
   it('8. Renders full inventory management table and CSV export for pharmacists', async () => {
@@ -315,5 +335,41 @@ describe('MediLocate AI - Phase 8: Authentication & Role-Based Portals', () => {
     expect(screen.getByText(/Patient Portal/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ask MediBot/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Search Medicine/i })).toBeInTheDocument();
+  });
+
+  it('11. Preserves window.location.pathname on RouterProvider reload without initialPath', async () => {
+    window.history.pushState({}, '', '/pharmacist/dashboard');
+    authService.getCurrentUser.mockResolvedValue({
+      authenticated: true,
+      user: { id: 2, username: 'pharma_user', role: 'PHARMACIST' },
+    });
+    portalService.getPharmacistPharmacy.mockResolvedValue({
+      id: 10,
+      name: 'Preserved Route Pharmacy',
+      license_number: 'DL-123',
+      area: 'Central',
+      city: 'Belagavi',
+      pin_code: '590001',
+      verification_status: 'PENDING',
+    });
+    portalService.getPharmacistInventory.mockResolvedValue({
+      pharmacy_status: 'PENDING',
+      is_verified: false,
+      inventory: [],
+    });
+
+    render(
+      <RouterProvider>
+        <AuthProvider>
+          <ProtectedRoute allowedRoles={['PHARMACIST', 'ADMIN']}>
+            <PharmacistDashboardPage />
+          </ProtectedRoute>
+        </AuthProvider>
+      </RouterProvider>
+    );
+
+    expect(window.location.pathname).toBe('/pharmacist/dashboard');
+    expect(await screen.findByText(/PENDING VERIFICATION/i)).toBeInTheDocument();
+    window.history.pushState({}, '', '/');
   });
 });

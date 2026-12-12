@@ -7,6 +7,7 @@ class PharmacyAdmin(admin.ModelAdmin):
         'name',
         'city',
         'pin_code',
+        'discount_percentage',
         'verification_status',
         'is_demo',
         'contact_number',

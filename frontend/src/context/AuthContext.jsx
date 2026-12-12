@@ -13,6 +13,8 @@ const AuthContext = createContext({
   isAuthenticated: false,
   isLoading: true,
   error: null,
+  verificationNotice: null,
+  clearVerificationNotice: () => {},
   login: async () => {},
   register: async () => {},
   logout: async () => {},
@@ -23,6 +25,11 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [verificationNotice, setVerificationNotice] = useState(null);
+
+  const clearVerificationNotice = useCallback(() => {
+    setVerificationNotice(null);
+  }, []);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -43,13 +50,20 @@ export function AuthProvider({ children }) {
     refreshUser();
   }, [refreshUser]);
 
-  const login = async (username, password) => {
+  const login = async (username, password, expectedRole = null) => {
     setError(null);
     try {
-      const data = await authService.login(username, password);
+      const data = await authService.login(username, password, expectedRole);
       if (data && data.authenticated && data.user) {
         setUser(data.user);
-        return { success: true, user: data.user };
+        setVerificationNotice(data.verification_notice || null);
+        return {
+          success: true,
+          user: data.user,
+          pharmacy_status: data.pharmacy_status || data.user?.pharmacy?.verification_status || null,
+          rejection_reason: data.rejection_reason || data.user?.pharmacy?.rejection_reason || null,
+          verification_notice: data.verification_notice || null,
+        };
       }
       throw new Error(data.message || 'Login failed.');
     } catch (err) {
@@ -78,6 +92,7 @@ export function AuthProvider({ children }) {
       await authService.logout();
     } finally {
       setUser(null);
+      setVerificationNotice(null);
     }
   };
 
@@ -91,6 +106,8 @@ export function AuthProvider({ children }) {
         isAuthenticated: !!user,
         isLoading,
         error,
+        verificationNotice,
+        clearVerificationNotice,
         login,
         register,
         logout,

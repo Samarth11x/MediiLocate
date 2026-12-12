@@ -382,4 +382,108 @@ describe('MediLocate AI - Phase 6: MediBot Conversational Assistant Integration'
       searched_medicine_id: '1',
     });
   });
+
+  it('9. Renders rich recommendation cards with dosage form, strength level, alternatives, precautions, and safety banner', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        status: 'success',
+        intent: 'SYMPTOM_SEARCH',
+        safety_category: 'recommendation_disclaimer',
+        message: 'Here are catalogued medicine options for skin rash.',
+        suggestions: ['Adult patient, no allergies', 'Find nearby pharmacies'],
+        results: [
+          {
+            medicine: {
+              id: 10,
+              brand_name: 'Candid',
+              generic_name: 'Clotrimazole',
+              strength: '1% w/w',
+              dosage_form: 'Cream',
+            },
+            medicine_name: 'Candid (Clotrimazole)',
+            dosage_form: 'Cream',
+            strength_level: 'Low',
+            dosage_info: '1% w/w — Apply twice daily',
+            usage_instructions: 'Apply a thin layer to clean dry skin',
+            side_effects_precautions: 'For external use only',
+            alternatives: [
+              { id: 11, medicine_name: 'Canesten (Clotrimazole)', dosage_form: 'Ointment', strength: '1% w/w' },
+            ],
+          },
+        ],
+      }),
+    });
+
+    const onOpenChange = vi.fn();
+    render(<MediBotDrawer isOpen={true} onOpenChange={onOpenChange} />);
+
+    const input = screen.getByLabelText(/Type message for MediBot/i);
+    fireEvent.change(input, { target: { value: 'Skin rash' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send message/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Candid (Clotrimazole)')).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('note', { name: /Medical Safety Warning/i })).toBeInTheDocument();
+    expect(screen.getByText('Cream')).toBeInTheDocument();
+    expect(screen.getByText('Weak (Low Strength)')).toBeInTheDocument();
+    expect(screen.getByText(/1% w\/w — Apply twice daily/i)).toBeInTheDocument();
+    expect(screen.getByText(/Apply a thin layer to clean dry skin/i)).toBeInTheDocument();
+    expect(screen.getByText(/For external use only/i)).toBeInTheDocument();
+    expect(screen.getByText(/Canesten \(Clotrimazole\) \[Ointment\]/i)).toBeInTheDocument();
+
+    // Controlled close calls onOpenChange(false)
+    fireEvent.click(screen.getByRole('button', { name: /Close MediBot chat/i }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('10. Renders pharmacy discount badge and original strikethrough MRP in MediBot pharmacy results', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        status: 'success',
+        intent: 'PHARMACY_SEARCH',
+        message: 'I found 1 verified pharmacy with Paracetamol.',
+        results: [
+          {
+            id: 501,
+            pharmacy: {
+              id: 88,
+              name: 'Wellness Discount Store',
+              area: 'Tilakwadi',
+              city: 'Belagavi',
+              discount_percentage: 20,
+            },
+            quantity: 25,
+            stock_status: 'AVAILABLE',
+            stock_status_label: 'Available',
+            price: 80.0,
+            original_price: 100.0,
+            discounted_price: 80.0,
+            discount_percentage: 20,
+          },
+        ],
+      }),
+    });
+
+    render(<MediBotDrawer isOpen={true} onOpenChange={() => {}} />);
+
+    fireEvent.change(screen.getByLabelText(/Type message for MediBot/i), {
+      target: { value: 'Where can I buy Paracetamol?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Send message/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Wellness Discount Store')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('20% OFF on Medicines')).toBeInTheDocument();
+    expect(screen.getByText('₹80.00')).toBeInTheDocument();
+    const mrpDel = screen.getByText('₹100.00');
+    expect(mrpDel.tagName).toBe('DEL');
+  });
 });

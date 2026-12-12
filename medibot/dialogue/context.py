@@ -19,6 +19,8 @@ class ConversationContext:
     last_intent: Optional[str] = None
     searched_medicine: Optional[str] = None
     searched_medicine_id: Optional[str] = None
+    last_symptom: Optional[str] = None
+    patient_age_group: Optional[str] = None
     step: Optional[str] = None
     user_lat: Optional[float] = None
     user_lon: Optional[float] = None
@@ -27,6 +29,8 @@ class ConversationContext:
         "last_intent",
         "searched_medicine",
         "searched_medicine_id",
+        "last_symptom",
+        "patient_age_group",
         "step",
         "user_lat",
         "user_lon",

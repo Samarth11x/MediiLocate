@@ -23,7 +23,10 @@ from medibot.dialogue.responses import (
     UNKNOWN_SUGGESTIONS,
     MEDICINE_CLARIFICATION_MESSAGE,
     MEDICINE_CLARIFICATION_SUGGESTIONS,
+    RECOMMENDATION_SAFETY_WARNING,
+    SYMPTOM_CLARIFYING_QUESTIONS,
     format_medicine_search_response,
+    format_symptom_recommendation_response,
     format_pharmacy_search_response,
 )
 from medibot.intents.patterns import IntentType
@@ -107,6 +110,23 @@ class DialogueManager:
             conv_context.step = None
             conv_context.last_intent = IntentType.MEDICINE_SEARCH
             return self._handle_medicine_search(cleaned_message, conv_context)
+
+        if conv_context.step == "awaiting_symptom_context" and conv_context.last_symptom:
+            lower_msg = cleaned_message.lower()
+            context_cues = (
+                "adult", "child", "pediatric", "kid", "elderly", "senior",
+                "pregnant", "pregnancy", "breastfeeding", "allerg", "condition",
+                "no allergies", "diabetes", "asthma", "kidney", "liver",
+            )
+            if any(cue in lower_msg for cue in context_cues):
+                conv_context.step = None
+                conv_context.patient_age_group = cleaned_message[:80]
+                return self._handle_symptom_search(
+                    conv_context.last_symptom,
+                    conv_context,
+                    patient_context=cleaned_message,
+                )
+            conv_context.step = None
 
         # Step 4: Intent Classification
         intent_result = classify_intent(cleaned_message)
@@ -218,6 +238,10 @@ class DialogueManager:
                 context=conv_context.to_dict(),
             )
 
+        if intent_result.intent == IntentType.SYMPTOM_SEARCH:
+            symptom_query = intent_result.extracted_entity or cleaned_message
+            return self._handle_symptom_search(symptom_query, conv_context)
+
         if intent_result.intent == IntentType.MEDICINE_SEARCH:
             # Did the user provide a specific entity, or generic "find a medicine"?
             if not intent_result.extracted_entity:
@@ -231,6 +255,14 @@ class DialogueManager:
                 )
             return self._handle_medicine_search(intent_result.extracted_entity, conv_context)
 
+        # Dynamic symptom-tag fallback for catalogued custom symptoms not in static patterns
+        if hasattr(self.medicine_tool, "search_by_symptom"):
+            dyn_res = self.medicine_tool.search_by_symptom(cleaned_message)
+            if dyn_res.status == "success" and any(
+                item.get("match_type") == "symptom_tag" for item in (dyn_res.data or [])
+            ):
+                return self._handle_symptom_search(cleaned_message, conv_context)
+
         # Fallback: UNKNOWN intent
         return MediBotResponse(
             message=UNKNOWN_QUERY_MESSAGE,
@@ -238,6 +270,94 @@ class DialogueManager:
             status="needs_clarification",
             suggestions=UNKNOWN_SUGGESTIONS,
             context=conv_context.to_dict(),
+        )
+
+    def _handle_symptom_search(
+        self,
+        symptom_query: str,
+        context: ConversationContext,
+        patient_context: Optional[str] = None,
+    ) -> MediBotResponse:
+        """Handle symptom-to-medicine lookup across all dosage forms with mandatory safety prompts."""
+        context.last_intent = IntentType.SYMPTOM_SEARCH
+        context.last_symptom = symptom_query
+        if not patient_context:
+            context.step = "awaiting_symptom_context"
+
+        if hasattr(self.medicine_tool, "search_by_symptom"):
+            tool_res = self.medicine_tool.search_by_symptom(symptom_query)
+        else:
+            tool_res = self.medicine_tool.search(query=symptom_query)
+
+        if tool_res.status == "success":
+            if tool_res.data and isinstance(tool_res.data, list) and len(tool_res.data) > 0:
+                top_item = tool_res.data[0]
+                med_info = (
+                    top_item.get("medicine")
+                    if isinstance(top_item, dict) and "medicine" in top_item
+                    else top_item
+                )
+                if isinstance(med_info, dict):
+                    if "id" in med_info:
+                        context.searched_medicine_id = str(med_info["id"])
+                    gen = med_info.get("generic_name") or ""
+                    strn = med_info.get("strength") or ""
+                    context.searched_medicine = f"{gen} {strn}".strip() if gen else symptom_query
+
+            message_text = format_symptom_recommendation_response(
+                symptom_query=symptom_query,
+                matches=tool_res.data,
+                patient_context=patient_context,
+            )
+            suggestions = (
+                ["Find nearby pharmacies", "Search another medicine"]
+                if patient_context
+                else [
+                    "Adult patient, no allergies",
+                    "Child / pediatric patient",
+                    "Pregnant or existing conditions",
+                    "Find nearby pharmacies",
+                ]
+            )
+            return MediBotResponse(
+                message=message_text,
+                intent=IntentType.SYMPTOM_SEARCH,
+                status="success",
+                results=tool_res.data,
+                suggestions=suggestions,
+                safety_category="recommendation_disclaimer",
+                context=context.to_dict(),
+            )
+
+        if tool_res.status == "no_results":
+            return MediBotResponse(
+                message=(
+                    f"I couldn't find catalogued medicines tagged for '{symptom_query}'.\n\n"
+                    f"{SYMPTOM_CLARIFYING_QUESTIONS}\n\n"
+                    f"{RECOMMENDATION_SAFETY_WARNING}"
+                ),
+                intent=IntentType.SYMPTOM_SEARCH,
+                status="no_results",
+                suggestions=["Paracetamol 500mg", "Cetirizine 10mg", "Find nearby pharmacies"],
+                safety_category="recommendation_disclaimer",
+                context=context.to_dict(),
+            )
+
+        if tool_res.status == "unavailable":
+            return MediBotResponse(
+                message=f"{tool_res.message}\n\n{RECOMMENDATION_SAFETY_WARNING}",
+                intent=IntentType.SYMPTOM_SEARCH,
+                status="unavailable",
+                suggestions=["How does MediLocate work?", "What does low stock mean?"],
+                safety_category="recommendation_disclaimer",
+                context=context.to_dict(),
+            )
+
+        return MediBotResponse(
+            message=f"Catalogue error: {tool_res.message}",
+            intent=IntentType.SYMPTOM_SEARCH,
+            status="error",
+            context=context.to_dict(),
         )
 
     def _handle_medicine_search(
@@ -275,6 +395,7 @@ class DialogueManager:
                 status="success",
                 results=tool_res.data,
                 suggestions=["Find nearby pharmacies", "Search another medicine"],
+                safety_category="recommendation_disclaimer",
                 context=context.to_dict(),
             )
 

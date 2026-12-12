@@ -86,6 +86,20 @@ class TestIntentClassification:
         assert res.intent == IntentType.MEDICAL_ADVICE
         assert res.confidence == 1.0
 
+    def test_disease_diagnosis_and_cause_queries_route_to_symptom_search(self):
+        for phrase in [
+            "medicine for cold",
+            "I have dengue",
+            "medicine for migraine",
+            "treatment for fungal infection",
+            "medicine for gastritis",
+            "what to take for acidity",
+            "diagnosed with migraine",
+        ]:
+            res = classify_intent(phrase)
+            assert res.intent == IntentType.SYMPTOM_SEARCH, f"Failed for: {phrase}"
+            assert res.extracted_entity is not None
+
     def test_unknown_intent_fallback(self):
         for phrase in [
             "What is the weather in Tokyo?",

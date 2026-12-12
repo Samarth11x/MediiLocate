@@ -43,6 +43,11 @@ export default function AdminDashboardPage() {
   // Audit Logs State
   const [auditLogs, setAuditLogs] = useState([]);
 
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
   // Load Overview Counts
   const loadOverview = useCallback(async () => {
     try {
@@ -227,7 +232,7 @@ export default function AdminDashboardPage() {
             Refresh Data
           </button>
           <button
-            onClick={logout}
+            onClick={handleLogout}
             style={{
               padding: '8px 14px',
               backgroundColor: '#F8FAFC',
@@ -885,8 +890,14 @@ export default function AdminDashboardPage() {
                     <option value="Capsule">Capsule</option>
                     <option value="Syrup">Syrup</option>
                     <option value="Suspension">Suspension</option>
-                    <option value="Injection">Injection</option>
+                    <option value="Cream">Cream</option>
+                    <option value="Ointment">Ointment</option>
+                    <option value="Gel">Gel</option>
                     <option value="Drops">Drops</option>
+                    <option value="Inhaler">Inhaler</option>
+                    <option value="Injection">Injection</option>
+                    <option value="Powder">Powder</option>
+                    <option value="Spray">Spray</option>
                   </select>
                 </div>
                 <div>

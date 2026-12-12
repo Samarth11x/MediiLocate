@@ -14,8 +14,8 @@ from medibot.dialogue.context import MediBotResponse
 
 _MEDICAL_ADVICE_PATTERNS = [
     # Treatment recommendations / Prescribing
-    r"\b(?:what|which)(?:\s+medicine|\s+drug|\s+tablet|\s+medication)?\s+(?:should|can|to)\s+(?:i|we|one)?\s*(?:take|give|use|administer)\b",
-    r"\b(?:what medicine cures|what medicine treats|recommend (?:a |me a )?medicine|prescribe me|what to (?:take|give) for|best medicine for)\b",
+    r"\b(?:what|which)(?:\s+medicine|\s+drug|\s+tablet|\s+medication)?\s+(?:should|can)\s+(?:i|we|one)?\s*(?:take|give|use|administer)\b",
+    r"\b(?:what medicine cures|what medicine treats|recommend (?:a |me a )?medicine|prescribe me|best medicine for)\b",
     # Dosage queries
     r"\bhow much\b.+\b(?:should|can|to)\b.+\b(?:take|give|administer|use)\b",
     r"\bwhat (?:dose|dosage)\b.+\b(?:should|can|to)\b.+\b(?:take|give|administer|use)\b",

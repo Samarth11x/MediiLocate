@@ -8,6 +8,7 @@ class InventoryAdmin(admin.ModelAdmin):
         'medicine',
         'quantity',
         'price',
+        'discount_percentage',
         'last_updated',
         'is_demo',
     )

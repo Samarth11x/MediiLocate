@@ -25,10 +25,14 @@ export const authService = {
    * @param {string} password
    * @returns {Promise<{ authenticated: boolean, user: object }>}
    */
-  async login(username, password) {
+  async login(username, password, expectedRole = null) {
+    const payload = { username, password };
+    if (expectedRole) {
+      payload.expected_role = expectedRole;
+    }
     return await apiRequest('/api/v1/auth/login/', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify(payload),
     });
   },
 

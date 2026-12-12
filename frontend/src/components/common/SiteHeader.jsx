@@ -21,6 +21,12 @@ export default function SiteHeader() {
     setIsMobileMenuOpen(false);
   };
 
+  const handleLogout = async () => {
+    closeMobileMenu();
+    await logout();
+    navigate('/login');
+  };
+
   // Close mobile drawer on Escape key press
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -177,7 +183,7 @@ export default function SiteHeader() {
               )}
               <button
                 type="button"
-                onClick={logout}
+                onClick={handleLogout}
                 title="Log Out"
                 style={{
                   padding: '8px 12px',
@@ -325,7 +331,7 @@ export default function SiteHeader() {
                 <li className="mobile-nav-drawer__item">
                   <button
                     type="button"
-                    onClick={() => { closeMobileMenu(); logout(); }}
+                    onClick={handleLogout}
                     style={{
                       width: '100%',
                       textAlign: 'left',

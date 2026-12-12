@@ -14,12 +14,13 @@ const RouterContext = createContext({
 export function RouterProvider({ children, initialPath }) {
   const [currentPath, setCurrentPath] = useState(() => {
     if (initialPath) return initialPath.split('?')[0].split('#')[0] || '/';
-    // On browser page refresh/load without an explicit initialPath, relocate to home '/'
+    // Preserve current browser pathname on page reload/load
     if (typeof window !== 'undefined' && window.location) {
-      if (window.location.pathname !== '/' && window.history?.replaceState) {
-        window.history.replaceState({}, '', '/');
+      const rawPath = window.location.pathname || '/';
+      if (rawPath.length > 1 && rawPath.endsWith('/')) {
+        return rawPath.slice(0, -1);
       }
-      return '/';
+      return rawPath;
     }
     return '/';
   });

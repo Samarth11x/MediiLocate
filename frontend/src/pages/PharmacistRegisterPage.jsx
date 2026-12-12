@@ -24,6 +24,7 @@ export default function PharmacistRegisterPage() {
     city: 'Bengaluru',
     pin_code: '',
     contact_number: '',
+    discount_percentage: '',
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -59,6 +60,12 @@ export default function PharmacistRegisterPage() {
       return;
     }
 
+    const parsedDiscount = formData.discount_percentage === '' ? 0 : Number(formData.discount_percentage);
+    if (Number.isNaN(parsedDiscount) || parsedDiscount < 0 || parsedDiscount > 90) {
+      setError('Store discount percentage must be between 0% and 90%.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       await register({
@@ -74,6 +81,7 @@ export default function PharmacistRegisterPage() {
         city: formData.city.trim(),
         pin_code: formData.pin_code.trim(),
         contact_number: formData.contact_number.trim() || formData.phone_number.trim(),
+        discount_percentage: parsedDiscount,
       });
       navigate('/pharmacist/dashboard');
     } catch (err) {
@@ -372,19 +380,38 @@ export default function PharmacistRegisterPage() {
             </div>
           </div>
 
-          <div style={{ marginBottom: '24px' }}>
-            <label htmlFor="ph-contact" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
-              Pharmacy Contact Phone Number
-            </label>
-            <input
-              id="ph-contact"
-              name="contact_number"
-              type="tel"
-              value={formData.contact_number}
-              onChange={handleChange}
-              placeholder="+91 99999 00001"
-              style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
-            />
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '24px' }}>
+            <div>
+              <label htmlFor="ph-contact" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                Pharmacy Contact Phone Number
+              </label>
+              <input
+                id="ph-contact"
+                name="contact_number"
+                type="tel"
+                value={formData.contact_number}
+                onChange={handleChange}
+                placeholder="+91 99999 00001"
+                style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
+              />
+            </div>
+            <div>
+              <label htmlFor="ph-discount" style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                Store Medicine Discount (%)
+              </label>
+              <input
+                id="ph-discount"
+                name="discount_percentage"
+                type="number"
+                min="0"
+                max="90"
+                step="0.5"
+                value={formData.discount_percentage}
+                onChange={handleChange}
+                placeholder="e.g. 15"
+                style={{ width: '100%', padding: '9px 12px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '16px', boxSizing: 'border-box' }}
+              />
+            </div>
           </div>
 
           <button

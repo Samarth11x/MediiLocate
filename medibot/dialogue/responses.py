@@ -4,7 +4,7 @@ Standardized conversational responses and prompt templates for MediBot.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 GREETING_MESSAGE = (
     "Hello! I am MediBot, your medicine discovery assistant. "
@@ -85,12 +85,33 @@ MEDICINE_CLARIFICATION_SUGGESTIONS = [
 import html
 
 
+RECOMMENDATION_SAFETY_WARNING = (
+    "Medical Safety Warning: These are informational catalogue options only and NOT a medical prescription. "
+    "Consult a qualified doctor or registered pharmacist before taking any medicine — especially for Strong (High Strength) medicines or children."
+)
+
+SYMPTOM_CLARIFYING_QUESTIONS = (
+    "Quick safety check (age group — child vs. adult, allergies, existing conditions, or whether pregnant): "
+    "share any of these if relevant so I can highlight extra precautions."
+)
+
+
+def _format_strength_rating_label(level: Optional[str]) -> str:
+    clean = str(level or "Medium").strip().lower()
+    if clean == "low":
+        return "Weak (Low Strength)"
+    if clean == "high":
+        return "Strong (High Strength)"
+    return "Medium Strength"
+
+
 def format_medicine_search_response(
     query: str,
     matches: List[Dict[str, Any]],
 ) -> str:
     """
-    Format medicine search matches into a friendly bulleted list.
+    Format medicine search matches into a friendly bulleted list with
+    dosage, strength rating, usage, alternatives, and precautions.
     Safely decodes any HTML/hex entities at presentation boundary.
     """
     clean_query = html.unescape(query)
@@ -100,18 +121,102 @@ def format_medicine_search_response(
         raw_brand = med.get("brand_name") or "Unknown Brand"
         raw_generic = med.get("generic_name") or "Unknown Generic"
         raw_strength = med.get("strength") or ""
-        raw_form = med.get("dosage_form") or ""
+        raw_form = item.get("dosage_form") or med.get("dosage_form") or ""
 
         brand = html.unescape(str(raw_brand))
         generic = html.unescape(str(raw_generic))
         strength = html.unescape(str(raw_strength))
         form = html.unescape(str(raw_form))
+        strength_rating = item.get("strength_rating") or _format_strength_rating_label(
+            item.get("strength_level") or med.get("strength_level")
+        )
+        dosage_info = html.unescape(str(item.get("dosage_info") or med.get("dosage_instructions") or "")).strip()
+        usage_info = html.unescape(str(item.get("usage_instructions") or med.get("usage_instructions") or "")).strip()
+        side_effects = html.unescape(str(item.get("side_effects_precautions") or med.get("side_effects_precautions") or "")).strip()
 
         details = f"{strength} {form}".strip()
         details_str = f" - {details}" if details else ""
-        lines.append(f"{idx}. {brand} ({generic}){details_str}")
+        lines.append(f"{idx}. {brand} ({generic}){details_str} | Strength Rating: {strength_rating}")
+        if dosage_info and dosage_info != strength:
+            lines.append(f"   • Dosage: {dosage_info}")
+        if usage_info:
+            lines.append(f"   • Usage: {usage_info}")
+        if side_effects:
+            lines.append(f"   • Side Effects & Precautions: {side_effects}")
 
-    lines.append("\nNote: Stock availability at local pharmacies will be displayed when searching nearby locations.")
+    lines.append(f"\n{RECOMMENDATION_SAFETY_WARNING}")
+    lines.append("Note: Stock availability at local pharmacies will be displayed when searching nearby locations.")
+    return "\n".join(lines)
+
+
+def format_symptom_recommendation_response(
+    symptom_query: str,
+    matches: List[Dict[str, Any]],
+    patient_context: Optional[str] = None,
+) -> str:
+    """
+    Format symptom/diagnosis-to-medicine informational options across all dosage forms
+    with exact dosage, Weak/Medium/Strong rating, usage, alternatives, and precautions.
+    """
+    clean_symptom = html.unescape(symptom_query).strip()
+    forms_seen = []
+    for item in matches:
+        form = html.unescape(str(item.get("dosage_form") or (item.get("medicine") or {}).get("dosage_form") or "")).strip()
+        if form and form not in forms_seen:
+            forms_seen.append(form)
+
+    forms_summary = f" across {', '.join(forms_seen)}" if forms_seen else ""
+    lines = [
+        f"Here are {len(matches)} catalogued medicine option(s){forms_summary} for '{clean_symptom}':\n"
+    ]
+
+    for idx, item in enumerate(matches, start=1):
+        med = item.get("medicine") or {}
+        med_name = html.unescape(str(item.get("medicine_name") or med.get("brand_name") or med.get("generic_name") or "Medicine"))
+        form = html.unescape(str(item.get("dosage_form") or med.get("dosage_form") or ""))
+        strength_rating = html.unescape(str(
+            item.get("strength_rating") or _format_strength_rating_label(item.get("strength_level") or med.get("strength_level"))
+        ))
+        dosage_info = html.unescape(str(item.get("dosage_info") or med.get("strength") or "")).strip()
+        usage_info = html.unescape(str(item.get("usage_instructions") or med.get("usage_instructions") or "")).strip()
+        side_effects = html.unescape(str(item.get("side_effects_precautions") or med.get("side_effects_precautions") or "")).strip()
+        alternatives = item.get("alternatives") or []
+
+        lines.append(f"{idx}. {med_name} ({form}) — {strength_rating}")
+        if dosage_info:
+            lines.append(f"   • Dosage: {dosage_info}")
+        if usage_info:
+            lines.append(f"   • Usage: {usage_info}")
+        if alternatives:
+            alt_names = ", ".join(
+                f"{alt['medicine_name']} [{alt['dosage_form']}]" if isinstance(alt, dict) else str(alt)
+                for alt in alternatives[:3]
+            )
+            lines.append(f"   • Alternatives: {alt_names}")
+        if side_effects:
+            lines.append(f"   • Side Effects & Precautions: {side_effects}")
+
+    if patient_context:
+        lower_ctx = patient_context.lower()
+        lines.append("")
+        if "child" in lower_ctx or "pediatric" in lower_ctx:
+            lines.append(
+                "Pediatric Safety Note: Children require weight-based dosing from a pediatrician. "
+                "Do NOT give adult tablets or Strong (High Strength) medicines to children without a doctor's confirmation."
+            )
+        elif "pregnant" in lower_ctx or "condition" in lower_ctx or "allerg" in lower_ctx:
+            lines.append(
+                "Special Precautions Note: Because of pregnancy, allergies, or existing medical conditions, "
+                "please verify every active ingredient and warning with your doctor or pharmacist before use."
+            )
+        else:
+            lines.append(
+                "Adult Context Noted: Please still confirm exact dose, duration, and interactions with a pharmacist."
+            )
+    else:
+        lines.append(f"\n{SYMPTOM_CLARIFYING_QUESTIONS}")
+
+    lines.append(f"\n{RECOMMENDATION_SAFETY_WARNING}")
     return "\n".join(lines)
 
 
@@ -162,6 +267,20 @@ def format_pharmacy_search_response(
         line_header = f"{idx}. {p_name}{loc_str}"
         lines.append(line_header)
 
+        # Pharmacy / Medicine Discount
+        raw_discount = item.get("discount_percentage")
+        if raw_discount is None:
+            raw_discount = pharmacy.get("discount_percentage")
+        disc_val = 0.0
+        if raw_discount is not None:
+            try:
+                disc_val = float(raw_discount)
+            except (ValueError, TypeError):
+                disc_val = 0.0
+        disc_label = f"{int(disc_val)}" if disc_val.is_integer() else f"{disc_val:.2f}".rstrip("0").rstrip(".")
+        if disc_val > 0:
+            lines.append(f"   • Discount: {disc_label}% OFF on Medicines")
+
         # Inventory stock status
         stock_status = item.get("stock_status") or item.get("stock_state")
         stock_label = item.get("stock_status_label") or item.get("stock_label")
@@ -179,8 +298,17 @@ def format_pharmacy_search_response(
             lines.append(f"   • Stock: {label}{qty_desc}")
 
         # Price
+        discounted_price = item.get("discounted_price")
+        original_price = item.get("original_price")
         price = item.get("price")
-        if price is not None:
+        if disc_val > 0 and discounted_price is not None and original_price is not None:
+            try:
+                lines.append(
+                    f"   • Price: ₹{float(discounted_price):.2f} (MRP ₹{float(original_price):.2f} — {disc_label}% OFF)"
+                )
+            except (ValueError, TypeError):
+                lines.append(f"   • Price: ₹{discounted_price}")
+        elif price is not None:
             try:
                 lines.append(f"   • Price: ₹{float(price):.2f}")
             except (ValueError, TypeError):

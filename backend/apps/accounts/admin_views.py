@@ -15,7 +15,12 @@ from .models import UserProfile, UserRole, AuditLog
 from .permissions import IsAdminUserRole
 from .views import get_client_ip
 from apps.pharmacies.models import Pharmacy, VerificationStatus
-from apps.medicines.models import Medicine
+from apps.medicines.models import (
+    Medicine,
+    normalize_dosage_form,
+    normalize_strength_level,
+    parse_tag_list,
+)
 from apps.inventory.models import Inventory
 
 
@@ -35,6 +40,7 @@ class AdminPharmacySerializer(serializers.ModelSerializer):
             'pin_code',
             'contact_number',
             'license_number',
+            'discount_percentage',
             'verification_status',
             'rejection_reason',
             'owner',
@@ -57,12 +63,41 @@ class AdminMedicineSerializer(serializers.ModelSerializer):
             'generic_name',
             'brand_name',
             'strength',
+            'strength_level',
             'dosage_form',
             'pack_size',
+            'dosage_instructions',
+            'usage_instructions',
+            'side_effects_precautions',
+            'symptom_tags',
             'search_aliases',
             'created_at',
         ]
         read_only_fields = ['id', 'created_at']
+
+    def validate_dosage_form(self, value):
+        try:
+            return normalize_dosage_form(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
+
+    def validate_strength_level(self, value):
+        try:
+            return normalize_strength_level(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
+
+    def validate_symptom_tags(self, value):
+        try:
+            return parse_tag_list(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
+
+    def validate_search_aliases(self, value):
+        try:
+            return parse_tag_list(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
 
 
 class AdminUserSerializer(serializers.ModelSerializer):
